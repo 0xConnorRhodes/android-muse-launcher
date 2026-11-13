@@ -85,6 +85,9 @@ shot_surfaces() { # LABEL
     e2e_wait_text "Draw over other apps" 10
     e2e_wait_text "Full-screen navigation notifications" 10
     e2e_screenshot_matching_display "${label}-grants"
+    e2e_scroll_to_text "Send code" 12
+    e2e_wait_text "Email or phone" 10
+    e2e_screenshot_matching_display "${label}-signin"
     e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse." 12
     e2e_wait_text "SDK token configured" 120
     e2e_wait_text "Save token" 10

@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private var pairStatus by mutableStateOf("Idle")
     private var pairingActive by mutableStateOf(false)
     private var tokenSaved by mutableStateOf(false)
+    private var gadgetPaired by mutableStateOf(false)
     private var grants by mutableStateOf(GrantState())
 
     /** Set only by the Pair button, so the checklist's Grant does not start pairing. */
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Notifier.ensureChannels(this)
+        gadgetPaired = PairController.isPaired(this)
         askForMissingNotificationPermission()
         handleLaunchIntent(intent)
         setContent { MaterialTheme { StatusScreen() } }
@@ -133,6 +135,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        gadgetPaired = PairController.isPaired(this)
         refreshPairingFacts()
         grants = readGrants()
     }
@@ -211,7 +214,7 @@ class MainActivity : ComponentActivity() {
         val bleName by GadgetState.bleName.collectAsState()
         val lastCommand by GadgetState.lastCommand.collectAsState()
         val g = grants
-        val paired = PairController.isPaired(this)
+        val paired = gadgetPaired
 
         Column(
             modifier = Modifier
@@ -236,8 +239,8 @@ class MainActivity : ComponentActivity() {
                     Text(
                         when {
                             paired -> "Paired as a Muse Gadget. The service holds the session; Muse can invoke navigate."
-                            tokenSaved -> "Not paired. Tap Pair, then add this device from the Muse app on this phone."
-                            else -> "Not paired. Save an SDK token below, then pair from the Muse app on this phone."
+                            tokenSaved -> "Not paired. Sign in below with the code Muse sends you. Bluetooth Pair is the other path."
+                            else -> "Not paired. The SDK token is still saving. Sign in is below; Bluetooth Pair is the other path."
                         }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,7 +251,12 @@ class MainActivity : ComponentActivity() {
                         }
                         if (paired) {
                             OutlinedButton(onClick = {
-                                PairController.unpair(this@MainActivity) { refreshPairingFacts() }
+                                PairController.unpair(this@MainActivity) {
+                                    runOnUiThread {
+                                        gadgetPaired = PairController.isPaired(this@MainActivity)
+                                        refreshPairingFacts()
+                                    }
+                                }
                             }) { Text("Unpair") }
                         }
                     }
@@ -296,9 +304,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            if (!paired) {
+                SignInCard(onPaired = {
+                    gadgetPaired = true
+                    GadgetService.restart(this@MainActivity)
+                })
+            }
+
             Card {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Pair", style = MaterialTheme.typography.titleMedium)
+                    Text("Pair with Bluetooth", style = MaterialTheme.typography.titleMedium)
                     Text(
                         if (tokenSaved) {
                             "SDK token configured. It is stored in this app's private storage. " +
@@ -334,7 +349,8 @@ class MainActivity : ComponentActivity() {
                     }
                     HorizontalDivider()
                     Text(
-                        "Then tap Pair and open the Muse app on this phone: Settings > Devices > Developer mode > Add Device.",
+                        "Optional. Same-phone Bluetooth scans often find nothing. Sign in above does not use Bluetooth. " +
+                            "To try this path, tap Pair and open the Muse app: Settings > Devices > Developer mode > Add Device.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Button(
@@ -370,6 +386,141 @@ class MainActivity : ComponentActivity() {
                 "One command only: navigate. No shell, file or generic commands are exposed to Muse.",
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+    }
+
+    @Composable
+    private fun SignInCard(onPaired: () -> Unit) {
+        var contact by remember { mutableStateOf("") }
+        var code by remember { mutableStateOf("") }
+        var secondCode by remember { mutableStateOf("") }
+        var step by remember { mutableStateOf("contact") }
+        var methods by remember { mutableStateOf(listOf<String>()) }
+        var status by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+
+        fun clearSecrets() {
+            contact = ""
+            code = ""
+            secondCode = ""
+            methods = emptyList()
+        }
+
+        Card {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Sign in", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Muse emails or texts a code. The address and the code stay in memory only. " +
+                        "Nothing is written except the device token this app mints.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (step == "contact") {
+                    OutlinedTextField(
+                        value = contact,
+                        onValueChange = { contact = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Email or phone") },
+                        singleLine = true,
+                    )
+                    Button(
+                        onClick = {
+                            busy = true
+                            status = ""
+                            HatchLogin.sendCode(this@MainActivity, contact) { error ->
+                                runOnUiThread {
+                                    busy = false
+                                    if (error == null) step = "code" else status = error
+                                }
+                            }
+                        },
+                        enabled = !busy && contact.isNotBlank(),
+                    ) { Text("Send code") }
+                }
+                if (step == "code" || step == "two_factor") {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Code") },
+                        singleLine = true,
+                    )
+                    Button(
+                        onClick = {
+                            busy = true
+                            status = ""
+                            HatchLogin.submitCode(this@MainActivity, code) { next, names, error ->
+                                runOnUiThread {
+                                    busy = false
+                                    when {
+                                        error != null -> status = error
+                                        next == "two_factor" -> {
+                                            methods = names
+                                            step = "two_factor"
+                                            status = ""
+                                        }
+                                        next == "paired" -> {
+                                            clearSecrets()
+                                            onPaired()
+                                        }
+                                        else -> status = next.ifBlank { "sign-in returned no step" }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !busy && code.isNotBlank() && step == "code",
+                    ) { Text("Sign in") }
+                }
+                if (step == "two_factor") {
+                    Text("A second code is required. Choose how Muse should send it.", style = MaterialTheme.typography.bodySmall)
+                    methods.forEachIndexed { index, label ->
+                        OutlinedButton(
+                            onClick = {
+                                busy = true
+                                status = ""
+                                HatchLogin.sendTwoFactor(this@MainActivity, index) { error ->
+                                    runOnUiThread {
+                                        busy = false
+                                        if (error == null) step = "second_code" else status = error
+                                    }
+                                }
+                            },
+                            enabled = !busy,
+                        ) { Text(label) }
+                    }
+                }
+                if (step == "second_code") {
+                    OutlinedTextField(
+                        value = secondCode,
+                        onValueChange = { secondCode = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Second code") },
+                        singleLine = true,
+                    )
+                    Button(
+                        onClick = {
+                            busy = true
+                            status = ""
+                            HatchLogin.finishTwoFactor(this@MainActivity, secondCode) { next, _, error ->
+                                runOnUiThread {
+                                    busy = false
+                                    when {
+                                        error != null -> status = error
+                                        next == "paired" -> {
+                                            clearSecrets()
+                                            onPaired()
+                                        }
+                                        else -> status = next.ifBlank { "sign-in returned no step" }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !busy && secondCode.isNotBlank(),
+                    ) { Text("Confirm code") }
+                }
+                if (status.isNotEmpty()) {
+                    Text(status, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
     }
 

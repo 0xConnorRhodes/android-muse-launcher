@@ -11,6 +11,8 @@
 #   - stopping the service clears the notification
 #   - a cleared install shows the baked SDK token as configured, with
 #     nothing typed
+#   - the sign-in card accepts text in Email or phone and enables
+#     Send code; the scenario does not tap Send code
 #   - with Nearby devices revoked, Pair raises the system prompt and
 #     does not open GATT; after Allow, the advertising window opens
 #   - the app never crashes with no pairing present
@@ -59,6 +61,22 @@ e2e_wait_text "Pair (opens 10 min window)" 15
 e2e_wait_text "None yet" 15
 e2e_screenshot 03-pair-and-last-command
 
+# Sign-in card, stopped before any network call. The typed value is not
+# an email or phone number, and Send code is not tapped.
+e2e_scroll_to_text "Send code"
+e2e_wait_text "Email or phone" 15
+e2e_screenshot 03b-sign-in
+e2e_tap_text "Email or phone"
+sleep 1
+adb_e shell input text 'e2e-not-sent'
+e2e_wait_text "e2e-not-sent" 10
+enabled=$(e2e_node_attr "Send code" enabled | tr -d '\r')
+[ "$enabled" = "true" ] || { echo "e2e: Send code stayed disabled (enabled=$enabled)" >&2; exit 1; }
+e2e_screenshot 03c-sign-in-ready
+# First back clears the field focus and the keyboard. Do not tap Send code.
+adb_e shell input keyevent 4
+sleep 1
+
 # ------------------------------------------------------------ navigate path
 # Overlay NOT granted on the emulator -> the command must take the
 # fallback-notification path, and "home" must resolve to the saved address.
@@ -76,7 +94,8 @@ e2e_screenshot 04-navigate-fallback
 # The fallback "Tap to navigate" notification is a different record and
 # may still be posted; only the ongoing session notification (id=1) must
 # clear. Its title stays "Muse Gadget".
-e2e_scroll_up_to_text "Stop service"
+# The sign-in card lengthens the column; the default 8 swipes stop short.
+e2e_scroll_up_to_text "Stop service" 20
 e2e_tap_text "Stop service"
 for i in $(seq 1 20); do
     adb_e shell "dumpsys notification --noredact" | tr -d '\r' | grep -q 'pkg=com.connor.muse_launcher user=.* id=1 ' || break

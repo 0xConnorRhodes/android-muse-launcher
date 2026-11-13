@@ -51,6 +51,27 @@ class GadgetService : Service() {
             context.stopService(Intent(context, GadgetService::class.java))
         }
 
+        /**
+         * Stop the running session and start a new one once its thread has
+         * exited, so a pairing.json written while the unpaired poll was
+         * sleeping is picked up immediately.
+         */
+        fun restart(context: Context) {
+            val app = context.applicationContext
+            stop(app)
+            Thread({
+                val deadline = System.currentTimeMillis() + 8_000
+                while (runner?.isAlive == true && System.currentTimeMillis() < deadline) {
+                    try {
+                        Thread.sleep(100)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
+                Handler(Looper.getMainLooper()).post { start(app) }
+            }, "gadget-restart").start()
+        }
+
         /** Python observer pushes its session state through NavBridge. */
         fun onSessionState(state: String) {
             instance.get()?.setSession(state)

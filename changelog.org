@@ -1,5 +1,22 @@
 # Changelog
 
+## v4, Sign in with a code, without Bluetooth
+
+<2026-11-13 Fri>
+
+Same-phone BLE advertising (v3 showed up as MuseGadgetA8E04B) is not
+found by the Muse app's device scan on that handset. Sign-in is a
+second pairing path, adapted from jmccardle/hatch-login (Apache-2.0):
+`/auth/start`, `/auth/send_otp`, `/auth/confirm_otp` (and
+`/auth/two_factor/*` when the API asks), then `/device_token/mint`.
+The device id is this install's node id from `musegadget.identity`
+(`homelink-` plus the last six hex digits of the stored MAC), and the
+SDK token is the baked `the shared SDK token` already saved in the app.
+The email or phone and the codes stay in memory. On success the app
+writes `pairing.json` in the SDK's key set and restarts the gadget
+service. The Bluetooth Pair card stays as the other path. API errors,
+including a wrong code and `checkpoint_required`, are shown raw.
+
 ## v3, Pair asks for Nearby devices before opening GATT
 
 <2026-11-13 Fri>

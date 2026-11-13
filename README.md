@@ -6,8 +6,10 @@ turn-by-turn navigation. The persistent gadget session (BLE peripheral +
 Muse cloud channel) lives in a foreground service, so the command arrives
 anywhere, locked screen included.
 
-Same-phone pairing (the Muse app and this gadget app on one handset) is the
-experiment this v1 exists to run.
+Same-phone Bluetooth pairing does not show this gadget in the Muse app's
+scan. Sign-in (adapted from [hatch-login](https://github.com/jmccardle/hatch-login),
+Apache-2.0) mints a device token over `https://api.muse.ai` and writes
+`pairing.json`. Bluetooth Pair remains as the other path.
 
 ## How the SDK is embedded
 
@@ -78,12 +80,12 @@ the dedicated clone; the delegate path initializes submodules since
 2. Work through the Grants checklist in the app: Nearby devices,
    Draw over other apps, full-screen notifications for the Navigation
    channel, Battery: Unrestricted, Notifications.
-3. Tap **Pair (opens 10 min window)**. The SDK token is baked in at
-   build time (the same token the estate's other gadget uses) and saved on
-   first launch. The paste field is only an override.
-4. In the Muse app **on the same phone**: Settings > Devices > Developer
-   mode > Add Device; it should discover the gadget advertising as
-   `MuseGadgetXXXXXX`.
+3. On the Sign in card, enter the email or phone on the Muse account
+   and tap **Send code**. Enter the code that arrives and tap **Sign in**.
+   The address and the code are not saved. The SDK token is already baked
+   in (`the shared SDK token`) and the device id is this install's node id.
+4. The status chip should leave "unpaired". Bluetooth **Pair** is still
+   there if you want to try a scan; same-phone scans often find nothing.
 5. Ask Muse to "navigate home" and watch the Last command card.
 
 Unpair keeps the identity (BLE name stable across re-pairs) and the saved
