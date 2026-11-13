@@ -62,6 +62,15 @@ Runs green on the phone AVD and the pixel_9_pro_fold AVD on the merged
 tree; unit tests (Robolectric) and the host pytest suite pass. Shipped as
 v5 over the deployed v4.
 
+Correction (2026-11-13, from the finishing session): this release was
+made by a duplicate agent session that then died; the shipped v5 APK
+contains the v4 UI (Pair card, BLE permissions, BleTransport) plus the
+e2e and state-separation fixes above, not the v5 scope. The Maps-stack
+leg as committed here never passed (the heads-up is invisible to
+uiautomator and an un-tapped heads-up opens no Maps); the finishing
+session rewrote it as a shade tap and shipped the real cleanup release
+as v6, which also cleared this v5 from the phone sync folder.
+
 ## v4, Sign in with a code, without Bluetooth
 
 <2026-11-13 Fri>
