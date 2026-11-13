@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,6 +60,26 @@ class MainActivity : ComponentActivity() {
     private var pairingActive by mutableStateOf(false)
     private var tokenSaved by mutableStateOf(false)
     private var grants by mutableStateOf(GrantState())
+
+    /** Set only by the Pair button, so the checklist's Grant does not start pairing. */
+    private var startPairingAfterGrant = false
+
+    private val nearbyPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        grants = readGrants()
+        val proceed = startPairingAfterGrant
+        startPairingAfterGrant = false
+        if (!proceed) return@registerForActivityResult
+        // The callback map is not the source of truth; re-read the grants.
+        val ble = Startup.bleGrants(this)
+        if (PairController.pairTap(ble.connect, ble.advertise) == PairController.PairTap.OpenPairing) {
+            beginPairing()
+        } else {
+            pairingActive = false
+            pairStatus = "Nearby devices permission was not granted"
+        }
+    }
 
     data class GrantState(
         val nearby: Boolean = false,
@@ -128,8 +149,10 @@ class MainActivity : ComponentActivity() {
         val pm = getSystemService(PowerManager::class.java)
         val nm = getSystemService(android.app.NotificationManager::class.java)
         val channel = nm?.getNotificationChannel(Notifier.CHANNEL_NAV)
+        val ble = Startup.bleGrants(this)
         return GrantState(
-            nearby = Startup.missingBlePermissions(this).isEmpty(),
+            nearby = PairController.pairTap(ble.connect, ble.advertise) ==
+                PairController.PairTap.OpenPairing,
             overlay = Settings.canDrawOverlays(this),
             fullScreen = Build.VERSION.SDK_INT < 34 ||
                 nm?.canUseFullScreenIntent() == true,
@@ -145,9 +168,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestNearby() {
+    /**
+     * Fire the system Nearby-devices prompt for whatever of
+     * BLUETOOTH_CONNECT and BLUETOOTH_ADVERTISE is still denied.
+     * [pairAfter] continues into the GATT window only when the result
+     * comes back granted.
+     */
+    private fun requestNearby(pairAfter: Boolean) {
         val missing = Startup.missingBlePermissions(this)
-        if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 2)
+        if (missing.isEmpty()) {
+            if (pairAfter) beginPairing()
+            return
+        }
+        startPairingAfterGrant = pairAfter
+        if (pairAfter) {
+            pairingActive = true
+            pairStatus = "Requesting Nearby devices permission…"
+        }
+        nearbyPermissionLauncher.launch(missing.toTypedArray())
+    }
+
+    private fun beginPairing() {
+        pairingActive = true
+        pairStatus = "Opening pairing window…"
+        PairController.startPairing(
+            this,
+            onStatus = { s -> runOnUiThread { pairStatus = s } },
+            onDone = { ok ->
+                runOnUiThread {
+                    pairingActive = false
+                    refreshPairingFacts()
+                    if (ok) GadgetService.start(this)
+                }
+            },
+        )
     }
 
     @Composable
@@ -213,7 +267,7 @@ class MainActivity : ComponentActivity() {
                         label = "Nearby devices (Bluetooth)",
                         done = g.nearby,
                         actionLabel = if (g.nearby) null else "Grant",
-                        onAction = { requestNearby() },
+                        onAction = { requestNearby(pairAfter = false) },
                     )
                     GrantRow(
                         label = "Draw over other apps",
@@ -284,21 +338,7 @@ class MainActivity : ComponentActivity() {
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Button(
-                        onClick = {
-                            pairingActive = true
-                            pairStatus = "Opening pairing window…"
-                            PairController.startPairing(
-                                this@MainActivity,
-                                onStatus = { s -> runOnUiThread { pairStatus = s } },
-                                onDone = { ok ->
-                                    runOnUiThread {
-                                        pairingActive = false
-                                        refreshPairingFacts()
-                                        if (ok) GadgetService.start(this@MainActivity)
-                                    }
-                                },
-                            )
-                        },
+                        onClick = { requestNearby(pairAfter = true) },
                         enabled = !pairingActive && tokenSaved,
                     ) { Text("Pair (opens 10 min window)") }
                     Text(pairStatus, style = MaterialTheme.typography.bodySmall)

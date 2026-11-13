@@ -10,7 +10,9 @@
 #     without the overlay grant, lands on the fallback-notification path
 #   - stopping the service clears the notification
 #   - a cleared install shows the baked SDK token as configured, with
-#     nothing typed, and Pair opens the advertising window
+#     nothing typed
+#   - with Nearby devices revoked, Pair raises the system prompt and
+#     does not open GATT; after Allow, the advertising window opens
 #   - the app never crashes with no pairing present
 #
 # The debug navigate uses the production launch path (NavLauncher) via an
@@ -85,16 +87,58 @@ e2e_wait_text "Start service" 15
 e2e_screenshot 05-service-stopped
 
 # ------------------------------------------------------------- pairing window
-# Open the window and stop there. A real pair needs a Muse agent app.
+# Nearby devices starts revoked. Pair must raise the system prompt and
+# must not open GATT until Allow is tapped. A real pair still needs
+# a Muse agent app; stop once the window is advertising.
 adb_e shell svc bluetooth enable >/dev/null 2>&1 || true
 for i in $(seq 1 20); do
     [ "$(adb_e shell settings get global bluetooth_on | tr -d '\r')" = "1" ] && break
     sleep 1
 done
+# Do not touch the status bar here. Collapsing the navigate heads-up
+# opens the shade, and later swipes never reach the app.
+# pm revoke backgrounds the activity; bring it back before reading the row.
+adb_e shell pm revoke "$PKG" android.permission.BLUETOOTH_CONNECT >/dev/null
+adb_e shell pm revoke "$PKG" android.permission.BLUETOOTH_ADVERTISE >/dev/null
+e2e_launch "$PKG/.MainActivity"
+e2e_wait_text "Muse Launcher" 30
+e2e_scroll_to_text "Nearby devices (Bluetooth)"
+e2e_wait_text "Grant" 15
+e2e_screenshot 06-nearby-missing
+
 e2e_scroll_to_text "Pair (opens 10 min window)"
 e2e_tap_text "Pair (opens 10 min window)"
+# The permission controller's deny button is the stable signal the
+# prompt is up (its allow label is also a substring of the deny label).
+prompt=""
+for i in $(seq 1 25); do
+    if e2e_text_on_screen "Don’t allow" || e2e_text_on_screen "Don't allow"; then
+        prompt=deny
+        break
+    fi
+    if e2e_text_on_screen "While using the app"; then
+        prompt=while
+        break
+    fi
+    sleep 1
+    [ "$i" = 25 ] && { echo "e2e: Nearby devices prompt did not appear" >&2; e2e_dump | head -c 4000 >&2; exit 1; }
+done
+e2e_screenshot 07-permission-prompt
+if e2e_text_on_screen "AttributionSource" || e2e_text_on_screen "GattServiceBinder" || e2e_text_on_screen "Pairing failed"; then
+    echo "e2e: pairing error shown before the grant" >&2
+    exit 1
+fi
+if [ "$prompt" = "while" ]; then
+    e2e_tap_text "While using the app"
+else
+    e2e_tap_text "Allow"
+fi
 e2e_wait_text "Advertising as" 90
-e2e_screenshot 06-pairing-window
+if e2e_text_on_screen "AttributionSource" || e2e_text_on_screen "GattServiceBinder" || e2e_text_on_screen "Pairing failed"; then
+    echo "e2e: SecurityException after the grant" >&2
+    exit 1
+fi
+e2e_screenshot 08-pairing-window
 
 # The app process must still be alive (no crash anywhere above).
 adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died" >&2; exit 1; }

@@ -30,6 +30,16 @@ object PairController {
     internal fun shouldAdoptBakedToken(alreadySaved: Boolean, baked: String): Boolean =
         !alreadySaved && baked.isNotBlank() && baked != FAKE_SECRET
 
+    /** What a Pair tap does with the current Nearby-devices grants. */
+    internal enum class PairTap { RequestNearby, OpenPairing }
+
+    /**
+     * Open the GATT server only when both runtime grants are already held.
+     * Either miss means request the system prompt and do not touch BLE.
+     */
+    internal fun pairTap(connectGranted: Boolean, advertiseGranted: Boolean): PairTap =
+        if (connectGranted && advertiseGranted) PairTap.OpenPairing else PairTap.RequestNearby
+
     fun pairingFile(context: Context): File = File(context.filesDir, "musegadget/pairing.json")
     fun isPaired(context: Context): Boolean = pairingFile(context).isFile
 
@@ -122,6 +132,14 @@ object PairController {
         Thread({
             var transport: BleTransport? = null
             try {
+                // Hard gate: the UI requests first, and this thread still
+                // refuses to open the GATT server if the grant is absent.
+                val ble = Startup.bleGrants(app)
+                if (pairTap(ble.connect, ble.advertise) != PairTap.OpenPairing) {
+                    onStatus("Nearby devices permission is not granted")
+                    onDone(false)
+                    return@Thread
+                }
                 Startup.ensurePython(app)
                 val py = Python.getInstance()
                 val filesDir = app.filesDir.absolutePath

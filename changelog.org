@@ -1,5 +1,26 @@
 # Changelog
 
+## v3, Pair asks for Nearby devices before opening GATT
+
+<2026-11-13 Fri>
+
+Tapping Pair on a fresh install opened the GATT server without ever
+showing the system Nearby-devices prompt, so Android threw
+`SecurityException: Need android.permission.BLUETOOTH_CONNECT ...
+BtGatt.GattServiceBinder` and that text landed in the pair status.
+The manifest already declared `BLUETOOTH_CONNECT` and
+`BLUETOOTH_ADVERTISE` (legacy `BLUETOOTH` / `BLUETOOTH_ADMIN` stay
+capped at SDK 30). The only request lived on the checklist's Grant
+button, and Pair never called it: `peripheralBlocker` reads the
+adapter without throwing, then `openGattServer` does. Pair and that
+Grant button now launch the real runtime request and Pair waits for
+`checkSelfPermission` to come back granted for both permissions
+before it starts the pairing thread. The thread checks again and
+returns without touching the GATT server or the advertiser if either
+grant is missing. The checklist row is that same pair of
+`checkSelfPermission` results. A later BLE failure still shows the
+raw exception message.
+
 ## v2, SDK token is baked in at build time
 
 <2026-11-13 Fri>
