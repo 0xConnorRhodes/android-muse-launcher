@@ -1,8 +1,13 @@
 # Changelog
 
-## v5, Sign-in only: Bluetooth Pair removed, code step survives recreation, dark status-bar icons
+## v6, Sign-in only: Bluetooth Pair removed, code step survives recreation, dark status-bar icons
 
 <2026-11-13 Fri>
+
+This is the real pairing-removal release, numbered above the deployed
+v5: a duplicate agent session shipped the v4 UI (Pair card still
+present) as versionCode 5 at 12:14 today before dying mid-audit, so
+the version slot was taken.
 
 The "Pair with Bluetooth" card, the Nearby-devices grant row, and the
 whole BLE pairing path are gone: BleTransport.kt (GATT server +
