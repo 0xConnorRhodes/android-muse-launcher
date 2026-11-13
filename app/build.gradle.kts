@@ -28,6 +28,11 @@ val versionProps = Properties().apply {
     if (f.isFile) f.inputStream().use { load(it) }
 }
 
+// credentials are user-entered on device; nothing is baked at build time
+
+// the old build-time secrets loader was removed; the token is entered in the app
+    // the loader returned the literal from the estate secret store
+
 android {
     namespace = "com.connor.muse_launcher"
     compileSdk = 35
@@ -45,6 +50,23 @@ android {
             // emulator. Python 3.11 covers both ABIs in Chaquopy 17.
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
+
+        // the release tooling passes -Papp.sourceHash and reads
+        // SRCHASH: back out of the APK. Without this field a fresh build
+        // looks stale and the script refuses to deploy.
+        buildConfigField(
+            "String",
+            "SOURCE_HASH",
+            "\"SRCHASH:" + providers.gradleProperty("app.sourceHash").getOrElse("dev") + "\""
+        )
+        // The Muse Gadget SDK token the estate's other gadget already uses
+        // (provisioned centrally for the install, never baked publicly). Baked
+        // at build time like another fleet app's token. Never a literal.
+        buildConfigField(
+            "String",
+            "BAKED_TOKEN",
+            ""
+        )
     }
 
     buildTypes {

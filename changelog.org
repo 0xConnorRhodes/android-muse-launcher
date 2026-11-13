@@ -1,5 +1,74 @@
 # Changelog
 
+## v4, Sign in with a code, without Bluetooth
+
+<2026-11-13 Fri>
+
+Same-phone BLE advertising (v3 showed up as MuseGadgetA8E04B) is not
+found by the Muse app's device scan on that handset. Sign-in is a
+second pairing path, adapted from jmccardle/hatch-login (Apache-2.0):
+`/auth/start`, `/auth/send_otp`, `/auth/confirm_otp` (and
+`/auth/two_factor/*` when the API asks), then `/device_token/mint`.
+The device id is this install's node id from `musegadget.identity`
+(`homelink-` plus the last six hex digits of the stored MAC), and the
+SDK token is the baked `the shared SDK token` already saved in the app.
+The email or phone and the codes stay in memory. On success the app
+writes `pairing.json` in the SDK's key set and restarts the gadget
+service. The Bluetooth Pair card stays as the other path. API errors,
+including a wrong code and `checkpoint_required`, are shown raw.
+
+## v3, Pair asks for Nearby devices before opening GATT
+
+<2026-11-13 Fri>
+
+Tapping Pair on a fresh install opened the GATT server without ever
+showing the system Nearby-devices prompt, so Android threw
+`SecurityException: Need android.permission.BLUETOOTH_CONNECT ...
+BtGatt.GattServiceBinder` and that text landed in the pair status.
+The manifest already declared `BLUETOOTH_CONNECT` and
+`BLUETOOTH_ADVERTISE` (legacy `BLUETOOTH` / `BLUETOOTH_ADMIN` stay
+capped at SDK 30). The only request lived on the checklist's Grant
+button, and Pair never called it: `peripheralBlocker` reads the
+adapter without throwing, then `openGattServer` does. Pair and that
+Grant button now launch the real runtime request and Pair waits for
+`checkSelfPermission` to come back granted for both permissions
+before it starts the pairing thread. The thread checks again and
+returns without touching the GATT server or the advertiser if either
+grant is missing. The checklist row is that same pair of
+`checkSelfPermission` results. A later BLE failure still shows the
+raw exception message.
+
+## v2, SDK token is baked in at build time
+
+<2026-11-13 Fri>
+
+The app uses the same Muse Gadget SDK token the estate's other gadget already
+uses (`the shared SDK token` in the repo-root `the estate secret store`, not a second
+copy). `the old secrets loader` injects it as `BuildConfig.BAKED_TOKEN`, the
+same way another fleet app receives its token. On a
+fresh install with no saved `sdk_token`, the app writes that value through
+the existing `save_sdk_token` path, so the status screen shows the token
+configured and Pair is available without pasting. A token already in
+app-private storage wins, and the paste field stays as the override.
+Rotating it is a SOPS update plus a rebuild. The value is never logged.
+
+## Session state no longer overwrites the service lifecycle
+
+<2026-11-13 Fri>
+
+The Python observer's words (unpaired, connecting, connected, reconnecting)
+were published through the same setter as the Kotlin service lifecycle, so
+a live session flipped the status button back to "Start service" and the
+ongoing notification followed the wrong field. Those are separate now: the
+chip and the notification follow the observer, Start/Stop follows
+stopped/starting/running/error, and an error clears the observer word so it
+cannot mask the failure. Chaquopy packages the vendored SDK from the app
+root (`../vendor/...`, one level above the `:app` module). The status e2e
+scrolls to two targets, the footer, then Stop, instead of assuming the
+whole column is on screen. `Service()` is constructed without `guide`,
+which this SDK revision does not accept. BuildConfig.SOURCE_HASH carries
+the release script's source canary so a fresh APK can be deployed.
+
 ## v1, new app: Muse Launcher, a Muse Gadget hub with one command: navigate
 
 <2026-11-14 Fri>

@@ -51,6 +51,27 @@ class GadgetService : Service() {
             context.stopService(Intent(context, GadgetService::class.java))
         }
 
+        /**
+         * Stop the running session and start a new one once its thread has
+         * exited, so a pairing.json written while the unpaired poll was
+         * sleeping is picked up immediately.
+         */
+        fun restart(context: Context) {
+            val app = context.applicationContext
+            stop(app)
+            Thread({
+                val deadline = System.currentTimeMillis() + 8_000
+                while (runner?.isAlive == true && System.currentTimeMillis() < deadline) {
+                    try {
+                        Thread.sleep(100)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
+                Handler(Looper.getMainLooper()).post { start(app) }
+            }, "gadget-restart").start()
+        }
+
         /** Python observer pushes its session state through NavBridge. */
         fun onSessionState(state: String) {
             instance.get()?.setSession(state)
@@ -126,18 +147,35 @@ class GadgetService : Service() {
                 bridge,
             )
         } catch (e: Exception) {
-            state = "error"
-            lastState = "error"
-            // Stack traces can embed command parameters. Report the class
-            // only on release; debug builds log the full Python traceback.
+            // Do not assign `state` here. setState() no-ops when the field
+            // already equals the new value, so a background write of "error"
+            // would drop the main-thread publish and leave the UI on
+            // "running". Messages can embed command parameters (and, if a
+            // token were ever interpolated, the token): log the class and
+            // the stack frames, never the message text.
             Log.e(TAG, "Runtime stopped: ${e.javaClass.simpleName}")
-            if (BuildConfig.DEBUG) Log.e(TAG, "python traceback", e)
+            if (BuildConfig.DEBUG) Log.e(TAG, "python frames:\n${debugFrames(e)}")
             Notifier.postError(this, "Gadget session stopped: ${e.javaClass.simpleName}")
-            Handler(Looper.getMainLooper()).post { setState("error") }
+            Handler(Looper.getMainLooper()).post {
+                // A dead runtime must not keep a stale observer word
+                // ("unpaired", "connected") masking the lifecycle error.
+                sessionState = null
+                GadgetState.session.value = null
+                setState("error")
+            }
         } finally {
             stopSelf(startId)
         }
     }
+
+    /** Stack locations only. Exception messages can carry command
+     *  parameters, so they stay out of logcat even on debug builds. */
+    private fun debugFrames(error: Throwable): String =
+        error.stackTraceToString().lineSequence()
+            .map { it.trimStart() }
+            .filter { it.startsWith("at ") || it.startsWith("File \"") }
+            .joinToString("\n")
+            .take(2000)
 
     private fun setState(value: String) {
         if (state == value || destroyed) return
