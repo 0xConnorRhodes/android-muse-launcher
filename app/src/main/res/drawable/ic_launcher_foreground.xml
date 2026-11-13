@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Icon foreground: a white navigation/waypoint chevron over a
+         location pin, on the @color/ic_launcher_background blue. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24 C45.7,24 39,30.7 39,39 C39,50.2 54,66 54,66 C54,66 69,50.2 69,39 C69,30.7 62.3,24 54,24 Z M54,44 A5,5 0 1,1 54,34 A5,5 0 1,1 54,44 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M40,70 L54,78 L68,70 L68,76 L54,84 L40,76 Z" />
+</vector>

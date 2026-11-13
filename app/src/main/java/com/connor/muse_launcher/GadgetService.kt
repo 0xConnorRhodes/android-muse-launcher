@@ -1,0 +1,170 @@
+package com.connor.muse_launcher
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import android.widget.Toast
+import com.chaquo.python.Python
+import java.lang.ref.WeakReference
+
+/**
+ * One in-process gadget runtime with observable connection state and a
+ * graceful stop. The blocking Python service main() (the vendored SDK's
+ * cloud session) runs on a dedicated thread; Android-side work goes through
+ * [NavBridge].
+ *
+ * Foreground service type is specialUse (see the manifest comment): the
+ * persistent BLE gadget + cloud session matches no platform category.
+ * dataSync is specifically excluded, Android 15 caps dataSync foreground
+ * services at 6h/24h and forbids starting them from BOOT_COMPLETED, both
+ * fatal for a gadget that must hold its session all day and restart at
+ * boot. remoteMessaging describes user-to-user messaging apps;
+ * connectedDevice is scoped to companion/comms device profiles. specialUse
+ * is the platform's documented bucket for a long-lived custom session, and
+ * this app is sideloaded, so there is no Play policy review to satisfy.
+ */
+class GadgetService : Service() {
+    companion object {
+        private const val TAG = "GadgetService"
+        private const val CHANNEL = "session"
+        private const val NOTIFICATION_ID = Notifier.SESSION_NOTIFICATION_ID
+        private var instance = WeakReference<GadgetService>(null)
+        @Volatile private var runner: Thread? = null
+        @Volatile var lastState = "stopped"
+            private set
+
+        fun start(context: Context): Boolean = try {
+            val intent = Intent(context, GadgetService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            true
+        } catch (_: RuntimeException) {
+            Toast.makeText(context, "Could not start the gadget service", Toast.LENGTH_LONG).show()
+            false
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, GadgetService::class.java))
+        }
+
+        /** Python observer pushes its session state through NavBridge. */
+        fun onSessionState(state: String) {
+            instance.get()?.setState(state)
+        }
+
+        fun isPaired(context: Context): Boolean =
+            java.io.File(context.filesDir, "musegadget/pairing.json").exists()
+    }
+
+    private var bridge: NavBridge? = null
+    private var state = "starting"
+    @Volatile private var destroyed = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = WeakReference(this)
+        lastState = "starting"
+        Notifier.ensureChannels(this)
+        foreground()
+        if (!destroyed && runner?.isAlive != true) bridge = NavBridge(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (destroyed) return START_NOT_STICKY
+        if (bridge == null) {
+            setState("stopping")
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (!destroyed) {
+                    if (runner?.isAlive == true) onStartCommand(intent, flags, startId)
+                    else {
+                        bridge = NavBridge(this)
+                        onStartCommand(intent, flags, startId)
+                    }
+                }
+            }, 250)
+            return START_STICKY
+        }
+        if (runner?.isAlive != true) {
+            runner = Thread({ runLoop(startId) }, "musegadget").apply { start() }
+        } else if (NavBridge.current !== bridge) {
+            setState("stopping")
+            stopSelf(startId)
+        }
+        return START_STICKY
+    }
+
+    private fun runLoop(startId: Int) {
+        try {
+            Startup.ensurePython(applicationContext)
+            if (destroyed) return
+            val py = Python.getInstance()
+            val displayIdentity = py.getModule("muselaunch.pairing")
+                .callAttr("get_ble_name", filesDir.absolutePath)
+                .toString()
+            Handler(Looper.getMainLooper()).post { bridge?.setBleName(displayIdentity) }
+            val module = py.getModule("muselaunch.service")
+            module.callAttr("prepare_start")
+            if (destroyed) {
+                module.callAttr("stop")
+                return
+            }
+            module.callAttr(
+                "main",
+                filesDir.absolutePath,
+                cacheDir.absolutePath,
+                "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                bridge,
+            )
+        } catch (e: Exception) {
+            state = "error"
+            lastState = "error"
+            // Stack traces can embed command parameters. Report the class only.
+            Log.e(TAG, "Runtime stopped: ${e.javaClass.simpleName}")
+            Notifier.postError(this, "Gadget session stopped: ${e.javaClass.simpleName}")
+            Handler(Looper.getMainLooper()).post { setState("error") }
+        } finally {
+            stopSelf(startId)
+        }
+    }
+
+    private fun setState(value: String) {
+        if (state == value || destroyed) return
+        state = value
+        lastState = value
+        GadgetState.service.value = value
+        foreground()
+    }
+
+    private fun foreground() {
+        if (destroyed) return
+        try {
+            startForeground(NOTIFICATION_ID, Notifier.sessionNotification(this, state))
+        } catch (_: RuntimeException) {
+            destroyed = true
+            Toast.makeText(this, "Could not start the gadget service", Toast.LENGTH_LONG).show()
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        if (state != "error") lastState = "stopped"
+        GadgetState.service.value = "stopped"
+        try {
+            if (bridge != null && Python.isStarted()) {
+                Python.getInstance().getModule("muselaunch.service").callAttr("stop")
+            }
+        } catch (_: Exception) {
+        }
+        bridge?.close()
+        bridge = null
+        if (instance.get() === this) instance.clear()
+        super.onDestroy()
+    }
+}

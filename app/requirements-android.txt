@@ -1,0 +1,10 @@
+# Runtime requirements for the vendored muse-gadget-sdk under Chaquopy.
+# Same pinned versions muse-gadget-everywhere ships (proven to resolve into
+# the Python 3.11 Chaquopy build); the SDK needs cryptography + websockets,
+# the rest are their wheels' dependencies.
+cryptography==42.0.8
+websockets==17.2
+cffi==1.17.1
+chaquopy-libffi==3.3
+async-timeout==5.0.1
+pycparser==3.0

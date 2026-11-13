@@ -1,0 +1,31 @@
+# Changelog
+
+## v1, new app: Muse Launcher, a Muse Gadget hub with one command: navigate
+
+<2026-11-14 Fri>
+
+New app at `the repo root` (package `com.connor.muse_launcher`).
+Pairs with a Muse agent as a Muse Gadget, a separate gadget device from
+the estate's the other registered gadget, and holds the persistent gadget session
+in a `specialUse` foreground service (not dataSync: Android 15 caps that at
+6h/24h and bans boot starts; the service must run all day and restart at
+boot). Muse invokes exactly one typed command, `navigate`, which resolves
+home/work/church against a built-in places map and opens Google Maps
+turn-by-turn navigation via the proven launcher path: direct start under
+the draw-over-apps grant, else a full-screen-intent fallback notification
+(LaunchProxyActivity trampoline); locked state is reported, not enforced.
+
+The muse-gadget-sdk (facebookincubator) is vendored as a git submodule under
+the app (`vendor/muse-gadget-sdk`, never patched), run in-process by
+Chaquopy 17.0.0 / Python 3.11; BLE pairing runs over a Kotlin GATT server
+using upstream's UUIDs (adapted from muse-gadget-everywhere's Apache-2.0
+BleTransport). Shell/file/generic commands are refused by name in the
+executor and absent from the register envelope. SDK tokens are entered in
+the app at pairing time, validated against upstream's token shape, stored
+only in app-private storage, never logged or committed.
+
+Build infra: `modules/the build tooling` gained a Chaquopy-compatible
+python3.11 (with pip) so the build host's gradle has the matching buildPython;
+`the release tooling`/`android-e2e` delegate paths init submodules in the build
+clone. Same-phone pairing (Muse app + gadget app on one handset) is the
+unverified experiment this v1 ships to test.

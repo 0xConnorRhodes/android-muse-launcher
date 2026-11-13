@@ -1,0 +1,343 @@
+package com.connor.muse_launcher
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * Status screen: gadget session state, the grants checklist, the SDK token
+ * + pair controls, and the last navigate command. Everything else about
+ * this app lives in the foreground service.
+ */
+class MainActivity : ComponentActivity() {
+    private var pairStatus by mutableStateOf("Idle")
+    private var pairingActive by mutableStateOf(false)
+    private var tokenSaved by mutableStateOf(false)
+    private var grants by mutableStateOf(GrantState())
+
+    data class GrantState(
+        val nearby: Boolean = false,
+        val overlay: Boolean = false,
+        val fullScreen: Boolean = false,
+        val battery: Boolean = false,
+        val notifications: Boolean = false,
+    ) {
+        val allGranted: Boolean
+            get() = nearby && overlay && fullScreen && battery && notifications
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Notifier.ensureChannels(this)
+        askForMissingNotificationPermission()
+        handleLaunchIntent(intent)
+        setContent { MaterialTheme { StatusScreen() } }
+        refreshPairingFacts()
+        lifecycleScope.launch {
+            // Cheap poll: grants change in system Settings (this activity is
+            // then paused), and pairing changes under the pairing thread.
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    grants = readGrants()
+                    delay(1000)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    /** Debug/testing entry (explicit adb intent, same trust boundary as
+     *  the Muse command path): run one navigate command through the exact
+     *  production launch path. Used by the e2e scenario to verify the
+     *  fallback flow without a real Muse account. */
+    private fun handleLaunchIntent(intent: Intent?) {
+        val destination = intent?.getStringExtra("debug_navigate") ?: return
+        lifecycleScope.launch(Dispatchers.IO) {
+            NavLauncher.navigate(this@MainActivity, destination)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshPairingFacts()
+        grants = readGrants()
+    }
+
+    private fun refreshPairingFacts() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            tokenSaved = PairController.hasToken(this@MainActivity)
+            val name = PairController.bleName(this@MainActivity)
+            name?.let { GadgetState.bleName.value = it }
+        }
+    }
+
+    private fun readGrants(): GrantState {
+        val pm = getSystemService(PowerManager::class.java)
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        val channel = nm?.getNotificationChannel(Notifier.CHANNEL_NAV)
+        return GrantState(
+            nearby = Startup.missingBlePermissions(this).isEmpty(),
+            overlay = Settings.canDrawOverlays(this),
+            fullScreen = Build.VERSION.SDK_INT < 34 ||
+                nm?.canUseFullScreenIntent() == true,
+            battery = pm?.isIgnoringBatteryOptimizations(packageName) == true,
+            notifications = Startup.missingNotificationPermissions(this).isEmpty(),
+        )
+    }
+
+    private fun askForMissingNotificationPermission() {
+        val missing = Startup.missingNotificationPermissions(this)
+        if (missing.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, missing.toTypedArray(), 1)
+        }
+    }
+
+    private fun requestNearby() {
+        val missing = Startup.missingBlePermissions(this)
+        if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 2)
+    }
+
+    @Composable
+    private fun StatusScreen() {
+        val serviceState by GadgetState.service.collectAsState()
+        val sessionState by GadgetState.session.collectAsState()
+        val bleName by GadgetState.bleName.collectAsState()
+        val lastCommand by GadgetState.lastCommand.collectAsState()
+        val g = grants
+        val paired = PairController.isPaired(this)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Muse Launcher", style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.weight(1f))
+                SuggestionChip(onClick = {}, label = { Text(sessionLabel(serviceState, sessionState)) })
+            }
+            if (bleName != null) {
+                Text("Gadget identity: $bleName", style = MaterialTheme.typography.bodySmall)
+            }
+
+            Card {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Session", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        when {
+                            paired -> "Paired as a Muse Gadget. The service holds the session; Muse can invoke navigate."
+                            else -> "Not paired. Save an SDK token below, then pair from the Muse app on this phone."
+                        }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (serviceState == "running" || serviceState == "starting") {
+                            OutlinedButton(onClick = { GadgetService.stop(this@MainActivity) }) { Text("Stop service") }
+                        } else {
+                            Button(onClick = { GadgetService.start(this@MainActivity) }) { Text("Start service") }
+                        }
+                        if (paired) {
+                            OutlinedButton(onClick = {
+                                PairController.unpair(this@MainActivity) { refreshPairingFacts() }
+                            }) { Text("Unpair") }
+                        }
+                    }
+                }
+            }
+
+            Card {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Grants", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (g.allGranted) "All grants in place."
+                        else "The gadget session and the navigation launch need each of these.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    GrantRow(
+                        label = "Nearby devices (Bluetooth)",
+                        done = g.nearby,
+                        actionLabel = if (g.nearby) null else "Grant",
+                        onAction = { requestNearby() },
+                    )
+                    GrantRow(
+                        label = "Draw over other apps",
+                        done = g.overlay,
+                        actionLabel = if (g.overlay) null else "Open Settings",
+                        onAction = { Notifier.openOverlaySettings(this@MainActivity) },
+                    )
+                    GrantRow(
+                        label = "Full-screen navigation notifications",
+                        done = g.fullScreen,
+                        actionLabel = if (g.fullScreen) null else "Open Settings",
+                        onAction = { Notifier.openFullScreenSettings(this@MainActivity) },
+                    )
+                    GrantRow(
+                        label = "Battery: Unrestricted",
+                        done = g.battery,
+                        actionLabel = if (g.battery) null else "Open Settings",
+                        onAction = { Notifier.openBatterySettings(this@MainActivity) },
+                    )
+                    GrantRow(
+                        label = "Notifications",
+                        done = g.notifications,
+                        actionLabel = if (g.notifications) null else "Grant",
+                        onAction = { askForMissingNotificationPermission() },
+                    )
+                }
+            }
+
+            Card {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Pair", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Paste the SDK token for THIS device from gadgets.muse.ai (Developer > Devices > SDK token). " +
+                            "It is stored in this app's private storage only.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    var token by remember { mutableStateOf("") }
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("SDK token") },
+                        singleLine = true,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                pairingActive = true
+                                PairController.saveToken(this@MainActivity, token) { err ->
+                                    runOnUiThread {
+                                        pairingActive = false
+                                        pairStatus = if (err == null) "SDK token saved" else "Invalid token: $err"
+                                        refreshPairingFacts()
+                                    }
+                                }
+                            },
+                            enabled = !pairingActive && token.isNotBlank(),
+                        ) { Text("Save token") }
+                    }
+                    HorizontalDivider()
+                    Text(
+                        "Then tap Pair and open the Muse app on this phone: Settings > Devices > Developer mode > Add Device.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        onClick = {
+                            pairingActive = true
+                            pairStatus = "Opening pairing window…"
+                            PairController.startPairing(
+                                this@MainActivity,
+                                onStatus = { s -> runOnUiThread { pairStatus = s } },
+                                onDone = { ok ->
+                                    runOnUiThread {
+                                        pairingActive = false
+                                        refreshPairingFacts()
+                                        if (ok) GadgetService.start(this@MainActivity)
+                                    }
+                                },
+                            )
+                        },
+                        enabled = !pairingActive && tokenSaved,
+                    ) { Text("Pair (opens 10 min window)") }
+                    Text(pairStatus, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            Card {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Last command", style = MaterialTheme.typography.titleMedium)
+                    val cmd = lastCommand
+                    if (cmd == null) {
+                        Text("None yet. Muse invokes navigate on this gadget.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text("Destination: ${cmd.destination}")
+                        Text("Maps query: ${cmd.query}")
+                        Text(
+                            "Result: ${cmd.status.name.lowercase()}${if (cmd.reason != null) " (${cmd.reason})" else ""}" +
+                                ", locked=${cmd.locked}"
+                        )
+                        Text(
+                            DateFormat.getDateTimeInstance().format(Date(cmd.atMs)),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                "One command only: navigate. No shell, file or generic commands are exposed to Muse.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+
+    private fun sessionLabel(serviceState: String, sessionState: String?): String = when {
+        sessionState != null -> sessionState
+        serviceState == "running" || serviceState == "starting" -> "starting"
+        else -> serviceState
+    }
+
+    @Composable
+    private fun GrantRow(label: String, done: Boolean, actionLabel: String?, onAction: () -> Unit) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (done) "✓" else "·", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.width(8.dp))
+            Text(label, modifier = Modifier.weight(1f))
+            if (actionLabel != null) {
+                Button(onClick = onAction) { Text(actionLabel) }
+            }
+        }
+    }
+}

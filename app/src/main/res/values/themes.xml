@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.MuseLauncher" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

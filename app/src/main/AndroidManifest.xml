@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Draw over other apps: the documented exemption that lets the app
+         start an activity (Google Maps) from the gadget service when a
+         navigate command arrives. Granted by the user in Settings; the app
+         checks Settings.canDrawOverlays and deep links there. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Full screen intent: the fallback path when a direct background
+         launch is blocked. The notification wakes the screen and its tap
+         (or the full-screen presentation itself) launches the intent.
+         Granted by the user in Settings on Android 14+. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- The gadget session (BLE peripheral + Muse cloud socket + one-shot
+         navigation intents) matches no platform FGS category; see the
+         comment on GadgetService for why specialUse and not dataSync. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- BLE peripheral: the gadget advertises itself so the Muse app on the
+         same phone can pair. Runtime-granted at pairing time. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+
+    <application
+            android:allowBackup="false"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:supportsRtl="true"
+            android:theme="@style/Theme.MuseLauncher">
+
+        <activity
+                android:name=".MainActivity"
+                android:exported="true"
+                android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Trampoline for the fallback navigation notification: its
+             PendingIntent (tap or full-screen) lands here, and this
+             activity starts the Maps intent from a foreground,
+             user-visible context. -->
+        <activity
+                android:name=".LaunchProxyActivity"
+                android:exported="false"
+                android:excludeFromRecents="true"
+                android:launchMode="singleTask"
+                android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Holds the persistent gadget session: blocking Python SDK
+             main() on a dedicated thread. specialUse because no other
+             foreground-service type describes a BLE gadget cloud session
+             (dataSync is capped at 6h/24h on Android 15 and banned from
+             boot starts; remoteMessaging is for user-to-user messaging;
+             connectedDevice is scoped to companion/comms profiles). -->
+        <service
+                android:name=".GadgetService"
+                android:exported="false"
+                android:stopWithTask="false"
+                android:foregroundServiceType="specialUse">
+            <property
+                    android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                    android:value="Persistent Muse Gadget session: BLE pairing peripheral and Muse cloud command channel" />
+        </service>
+
+        <!-- Restart the gadget session after boot, but only once the
+             device has paired (pairing.json exists). -->
+        <receiver
+                android:name=".BootReceiver"
+                android:enabled="true"
+                android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
