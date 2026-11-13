@@ -55,7 +55,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests { isIncludeAndroidResources = true } }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
@@ -76,8 +76,9 @@ chaquopy {
     sourceSets {
         getByName("main") {
             // Our Android overlay plus upstream musegadget straight from the
-            // submodule: no fork, no copy, never patched (see README).
-            srcDirs("src/main/python", "vendor/muse-gadget-sdk/linux/src")
+            // submodule: no fork, no copy, never patched (see README). The
+            // submodule sits at the app root, one level above this module.
+            srcDirs("src/main/python", "../vendor/muse-gadget-sdk/linux/src")
         }
     }
 }

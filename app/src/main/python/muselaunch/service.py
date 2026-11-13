@@ -86,10 +86,10 @@ def main(files_dir: str, cache_dir: str, display_name: str, native=None) -> None
     from musegadget.service import Service
 
     runtime = Runtime(LauncherExecutor(android_account(files_dir), native), native)
-    # Replace upstream's command catalog with this gadget's. The dict
-    # reference is preserved because upstream's Service reads COMMAND_SPECS
-    # at describe() time; nothing else in upstream re-imports the removed
-    # entries. With navigate only, no Muse-invocable path reaches a shell.
+    # Replace upstream's command catalog with this gadget's. Upstream's
+    # LinkSession registration reads COMMAND_SPECS at session time, so the
+    # register envelope Muse receives contains navigate only and no
+    # Muse-invocable path reaches a shell.
     upstream_executor.COMMAND_SPECS.clear()
     upstream_executor.COMMAND_SPECS.update(runtime.specs())
     try:
@@ -101,7 +101,6 @@ def main(files_dir: str, cache_dir: str, display_name: str, native=None) -> None
         executor=runtime,
         sdk_token=sdk_token,
         display_name=display_name,
-        guide=None,  # no device.guide payload; the catalog says it all
     )
     try:
         asyncio.run(_serve(service, runtime))
