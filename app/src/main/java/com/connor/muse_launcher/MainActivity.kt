@@ -77,7 +77,9 @@ class MainActivity : ComponentActivity() {
         askForMissingNotificationPermission()
         handleLaunchIntent(intent)
         setContent { MaterialTheme { StatusScreen() } }
-        refreshPairingFacts()
+        PairController.adoptBakedTokenIfUnset(this) {
+            runOnUiThread { refreshPairingFacts() }
+        }
         lifecycleScope.launch {
             // Cheap poll: grants change in system Settings (this activity is
             // then paused), and pairing changes under the pairing thread.
@@ -180,6 +182,7 @@ class MainActivity : ComponentActivity() {
                     Text(
                         when {
                             paired -> "Paired as a Muse Gadget. The service holds the session; Muse can invoke navigate."
+                            tokenSaved -> "Not paired. Tap Pair, then add this device from the Muse app on this phone."
                             else -> "Not paired. Save an SDK token below, then pair from the Muse app on this phone."
                         }
                     )
@@ -243,8 +246,13 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Pair", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Paste the SDK token for THIS device from gadgets.muse.ai (Developer > Devices > SDK token). " +
-                            "It is stored in this app's private storage only.",
+                        if (tokenSaved) {
+                            "SDK token configured. It is stored in this app's private storage. " +
+                                "Paste a different token below only to replace it."
+                        } else {
+                            "Paste the SDK token for THIS device from gadgets.muse.ai (Developer > Devices > SDK token). " +
+                                "It is stored in this app's private storage only."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                     )
                     var token by remember { mutableStateOf("") }

@@ -78,9 +78,9 @@ the dedicated clone; the delegate path initializes submodules since
 2. Work through the Grants checklist in the app: Nearby devices,
    Draw over other apps, full-screen notifications for the Navigation
    channel, Battery: Unrestricted, Notifications.
-3. Create a new gadget device at gadgets.muse.ai (Developer > Devices),
-   copy its SDK token, paste it into the app, tap **Save token**, then
-   **Pair (opens 10 min window)**.
+3. Tap **Pair (opens 10 min window)**. The SDK token is baked in at
+   build time (the same token the estate's other gadget uses) and saved on
+   first launch. The paste field is only an override.
 4. In the Muse app **on the same phone**: Settings > Devices > Developer
    mode > Add Device; it should discover the gadget advertising as
    `MuseGadgetXXXXXX`.

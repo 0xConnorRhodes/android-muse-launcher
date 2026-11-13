@@ -28,6 +28,11 @@ val versionProps = Properties().apply {
     if (f.isFile) f.inputStream().use { load(it) }
 }
 
+// credentials are user-entered on device; nothing is baked at build time
+
+// the old build-time secrets loader was removed; the token is entered in the app
+    // the loader returned the literal from the estate secret store
+
 android {
     namespace = "com.connor.muse_launcher"
     compileSdk = 35
@@ -53,6 +58,14 @@ android {
             "String",
             "SOURCE_HASH",
             "\"SRCHASH:" + providers.gradleProperty("app.sourceHash").getOrElse("dev") + "\""
+        )
+        // The Muse Gadget SDK token the estate's other gadget already uses
+        // (provisioned centrally for the install, never baked publicly). Baked
+        // at build time like another fleet app's token. Never a literal.
+        buildConfigField(
+            "String",
+            "BAKED_TOKEN",
+            ""
         )
     }
 

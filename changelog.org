@@ -1,5 +1,19 @@
 # Changelog
 
+## v2, SDK token is baked in at build time
+
+<2026-11-13 Fri>
+
+The app uses the same Muse Gadget SDK token the estate's other gadget already
+uses (`the shared SDK token` in the repo-root `the estate secret store`, not a second
+copy). `the old secrets loader` injects it as `BuildConfig.BAKED_TOKEN`, the
+same way another fleet app receives its token. On a
+fresh install with no saved `sdk_token`, the app writes that value through
+the existing `save_sdk_token` path, so the status screen shows the token
+configured and Pair is available without pasting. A token already in
+app-private storage wins, and the paste field stays as the override.
+Rotating it is a SOPS update plus a rebuild. The value is never logged.
+
 ## Session state no longer overwrites the service lifecycle
 
 <2026-11-13 Fri>

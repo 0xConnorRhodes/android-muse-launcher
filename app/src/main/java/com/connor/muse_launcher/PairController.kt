@@ -9,15 +9,26 @@ import java.io.File
 /**
  * SDK token + pairing window control, called from the Compose screen.
  *
- * The token is typed by Connor at pairing time, validated against the
- * upstream SDK's own shape by the overlay (muselaunch.pairing.save_sdk_token)
- * and stored only in app-private storage. It is never logged and never
- * committed. Pairing itself mirrors muse-gadget-everywhere's PairActivity:
- * open a 10-minute BLE setup window with upstream's SetupController running
- * the crypto over the Kotlin GATT transport.
+ * A fresh install with no saved token adopts BuildConfig.BAKED_TOKEN through
+ * the same save path as a paste. A token already in app-private storage
+ * wins, so a manual override survives. The value is validated against the
+ * upstream SDK's own shape by muselaunch.pairing.save_sdk_token. It is
+ * never logged. Pairing itself mirrors muse-gadget-everywhere's
+ * PairActivity: open a 10-minute BLE setup window with upstream's
+ * SetupController running the crypto over the Kotlin GATT transport.
  */
 object PairController {
     private const val TAG = "PairController"
+    /** Placeholder the old secrets loader uses when no age key is present. */
+    internal const val FAKE_SECRET = "test-secret-unavailable"
+
+    /**
+     * True only when nothing is saved yet and the build supplied a real
+     * token. A saved token, a blank field, and the unit-test fake all skip
+     * the write so a manual override is never replaced.
+     */
+    internal fun shouldAdoptBakedToken(alreadySaved: Boolean, baked: String): Boolean =
+        !alreadySaved && baked.isNotBlank() && baked != FAKE_SECRET
 
     fun pairingFile(context: Context): File = File(context.filesDir, "musegadget/pairing.json")
     fun isPaired(context: Context): Boolean = pairingFile(context).isFile
@@ -43,16 +54,41 @@ object PairController {
      *  callback or log line. */
     fun saveToken(context: Context, token: String, onDone: (String?) -> Unit) {
         Thread({
-            val app = context.applicationContext
             try {
-                Startup.ensurePython(app)
-                Python.getInstance().getModule("muselaunch.pairing")
-                    .callAttr("save_sdk_token", app.filesDir.absolutePath, token)
+                writeToken(context, token)
                 onDone(null)
             } catch (e: Exception) {
                 onDone(e.message ?: e.javaClass.simpleName)
             }
         }, "save-token").start()
+    }
+
+    /**
+     * On a fresh install, persist the baked token via [saveToken]'s writer.
+     * Does nothing when a token is already saved. [onDone] runs either way
+     * and never receives the token.
+     */
+    fun adoptBakedTokenIfUnset(context: Context, onDone: () -> Unit) {
+        val baked = BuildConfig.BAKED_TOKEN
+        if (!shouldAdoptBakedToken(alreadySaved = false, baked)) {
+            onDone()
+            return
+        }
+        Thread({
+            try {
+                if (!hasToken(context)) writeToken(context, baked)
+            } catch (e: Exception) {
+                Log.w(TAG, "baked token was not saved: ${e.javaClass.simpleName}")
+            }
+            onDone()
+        }, "baked-token").start()
+    }
+
+    private fun writeToken(context: Context, token: String) {
+        val app = context.applicationContext
+        Startup.ensurePython(app)
+        Python.getInstance().getModule("muselaunch.pairing")
+            .callAttr("save_sdk_token", app.filesDir.absolutePath, token)
     }
 
     fun hasToken(context: Context): Boolean {

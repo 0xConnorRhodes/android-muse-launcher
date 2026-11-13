@@ -17,7 +17,10 @@ note() { echo "scenario: $*" >&2; }
 # Clean start: a prior failed run may leave overrides stuck.
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
+adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.BLUETOOTH_ADVERTISE >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.BLUETOOTH_CONNECT >/dev/null 2>&1 || true
 
 # Skip on non-foldable AVDs (no posture support there).
 STATE=$(adb_e shell cmd device_state print-state 2>/dev/null | tr -dc '0-9')
@@ -83,6 +86,7 @@ shot_surfaces() { # LABEL
     e2e_wait_text "Full-screen navigation notifications" 10
     e2e_screenshot_matching_display "${label}-grants"
     e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse." 12
+    e2e_wait_text "SDK token configured" 120
     e2e_wait_text "Save token" 10
     e2e_wait_text "Pair (opens 10 min window)" 10
     e2e_wait_text "None yet" 10
@@ -93,6 +97,21 @@ shot_surfaces() { # LABEL
 }
 
 e2e_launch "$PKG/.MainActivity"
+# pm clear forces a cold start. Chaquopy's first load delays the first
+# frame; scrolling before the title exists swipes the launcher instead.
+# A System UI ANR on a loaded emulator covers the window; tap Wait and
+# keep looking. Close app would kill the system UI, not our activity.
+for i in $(seq 1 45); do
+    if e2e_text_on_screen "System UI isn't responding"; then
+        e2e_tap_text "Wait" || true
+        sleep 2
+    fi
+    if e2e_text_on_screen "Muse Launcher"; then
+        break
+    fi
+    sleep 2
+    [ "$i" = 45 ] && { echo "e2e: timed out waiting for Muse Launcher" >&2; exit 1; }
+done
 shot_surfaces "01-unfolded"
 
 # Two full fold/unfold cycles. Inset bugs pass a single static shot and
@@ -110,7 +129,7 @@ adb_e emu unfold >/dev/null 2>&1
 sleep 3
 shot_surfaces "05-unfolded"
 
-# Service + notification in both postures, still with no token and no pairing.
+# Service + notification in both postures. Token is configured; not paired.
 e2e_scroll_to_text "Start service" 12
 e2e_tap_text "Start service"
 e2e_wait_text "unpaired" 120
@@ -146,6 +165,26 @@ for i in $(seq 1 20); do
     [ "$i" = 20 ] && { echo "e2e: session notification did not clear after stop" >&2; exit 1; }
 done
 e2e_wait_text "Start service" 15
+
+# Pairing window, not a completed pair. Needs a Muse agent app to finish.
+adb_e shell svc bluetooth enable >/dev/null 2>&1 || true
+for i in $(seq 1 20); do
+    [ "$(adb_e shell settings get global bluetooth_on | tr -d '\r')" = "1" ] && break
+    sleep 1
+done
+e2e_scroll_to_text "Pair (opens 10 min window)" 12
+e2e_tap_text "Pair (opens 10 min window)"
+# On the near-square inner display the status line sits under the button
+# and Compose drops it until the footer is back on screen.
+for i in $(seq 1 20); do
+    e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse." 4 || true
+    if e2e_text_on_screen "Advertising as"; then
+        break
+    fi
+    sleep 1
+    [ "$i" = 20 ] && { echo "e2e: pairing window did not advertise" >&2; exit 1; }
+done
+e2e_screenshot_matching_display "09-pairing-window"
 
 adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died" >&2; exit 1; }
 echo "scenario: OK"

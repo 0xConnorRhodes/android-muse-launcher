@@ -9,7 +9,9 @@
 #   - a debug navigate command resolves "home" to the saved address and,
 #     without the overlay grant, lands on the fallback-notification path
 #   - stopping the service clears the notification
-#   - the app never crashes with no token and no pairing present
+#   - a cleared install shows the baked SDK token as configured, with
+#     nothing typed, and Pair opens the advertising window
+#   - the app never crashes with no pairing present
 #
 # The debug navigate uses the production launch path (NavLauncher) via an
 # explicit adb intent, same trust boundary as the Muse command path.
@@ -17,9 +19,16 @@
 
 PKG="${E2E_PKG:?}"
 
-# Pre-grant the notification permission (targetSdk 33+): a permission
-# dialog would cover the UI and fail every dump assertion.
+# Fresh install: drop any previously saved token so the baked one has to
+# be adopted through the normal save path.
+adb_e shell pm clear "$PKG" >/dev/null
+
+# Pre-grant the notification permission (targetSdk 33+) and the BLE
+# permissions the pairing window needs. A permission dialog would cover
+# the UI and fail every dump assertion.
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.BLUETOOTH_ADVERTISE >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.BLUETOOTH_CONNECT >/dev/null 2>&1 || true
 
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Muse Launcher" 30
@@ -41,6 +50,8 @@ e2e_screenshot 02-service-running-unpaired
 # One scroll to the footer puts the Pair and Last command cards in view.
 # e2e_scroll_to_text matches the node's full text, not a substring.
 e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse."
+# First launch boots Chaquopy to persist the baked token. Nothing is typed.
+e2e_wait_text "SDK token configured" 120
 e2e_wait_text "Save token" 15
 e2e_wait_text "Pair (opens 10 min window)" 15
 e2e_wait_text "None yet" 15
@@ -72,6 +83,18 @@ for i in $(seq 1 20); do
 done
 e2e_wait_text "Start service" 15
 e2e_screenshot 05-service-stopped
+
+# ------------------------------------------------------------- pairing window
+# Open the window and stop there. A real pair needs a Muse agent app.
+adb_e shell svc bluetooth enable >/dev/null 2>&1 || true
+for i in $(seq 1 20); do
+    [ "$(adb_e shell settings get global bluetooth_on | tr -d '\r')" = "1" ] && break
+    sleep 1
+done
+e2e_scroll_to_text "Pair (opens 10 min window)"
+e2e_tap_text "Pair (opens 10 min window)"
+e2e_wait_text "Advertising as" 90
+e2e_screenshot 06-pairing-window
 
 # The app process must still be alive (no crash anywhere above).
 adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died" >&2; exit 1; }
