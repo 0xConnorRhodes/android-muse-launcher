@@ -146,15 +146,33 @@ e2e_wait_text "1600 Amphitheatre Pkwy" 20
 e2e_wait_text "fallback_notification" 20
 e2e_screenshot 06-navigate-fallback
 
-# The fallback's full-screen intent must have actually opened Maps
-# (LaunchProxyActivity trampoline -> ACTION_VIEW google.navigation:q=...).
-# Maps shows its first-run setup on the emulator; its presence in the
-# activity stack is the proof.
+# The fallback's full-screen intent carries LaunchProxyActivity, whose
+# trampoline ACTION_VIEWs google.navigation:q=… . The heads-up itself is
+# transient and invisible to uiautomator dumps, so open the notification
+# shade (where the same notification persists), tap it, the content
+# intent, and prove Maps actually opened: MapsActivity must land in the
+# activity stack.
+adb_e shell cmd statusbar expand-notifications
+sleep 1.5
+tapped=""
 for i in $(seq 1 10); do
+    if e2e_tap_text_substring "Tap to navigate" 2>/dev/null; then tapped=yes; break; fi
+    sleep 1
+done
+adb_e shell cmd statusbar collapse
+[ -n "$tapped" ] || { echo "e2e: could not tap the fallback notification" >&2; exit 1; }
+for i in $(seq 1 15); do
     adb_e shell "dumpsys activity activities | grep -q maps/com.google.android.maps.MapsActivity" && break
     sleep 1
-    [ "$i" = 10 ] && { echo "e2e: fallback launch did not open Maps" >&2; exit 1; }
+    [ "$i" = 15 ] && { echo "e2e: fallback launch did not open Maps" >&2; exit 1; }
 done
+e2e_screenshot 06b-maps-opened
+# Maps is foreground now; bring the app back for the service-stop leg.
+# The task comes to front without recreating, so the column is wherever
+# the navigate leg left it, wait for a card that is in the dump there,
+# and let the stop section's scroll-up handle the rest.
+e2e_launch "$PKG/.MainActivity"
+e2e_wait_text "Grants" 30
 
 # ------------------------------------------------------------- service stop
 # The fallback "Tap to navigate" notification is a different record and
