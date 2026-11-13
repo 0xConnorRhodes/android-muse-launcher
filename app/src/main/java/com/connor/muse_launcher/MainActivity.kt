@@ -1,23 +1,19 @@
 package com.connor.muse_launcher
 
-import android.Manifest
-import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -25,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -35,10 +30,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
@@ -47,65 +43,49 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
 /**
- * Status screen: gadget session state, the grants checklist, the SDK token
- * + pair controls, and the last navigate command. Everything else about
- * this app lives in the foreground service.
+ * Status screen: gadget session state, the grants checklist, sign-in, and
+ * the last navigate command. Pairing is the in-app code flow. The gadget
+ * session itself lives in the foreground service.
  */
 class MainActivity : ComponentActivity() {
-    private var pairStatus by mutableStateOf("Idle")
-    private var pairingActive by mutableStateOf(false)
+    private val signIn: SignInViewModel by viewModels()
     private var tokenSaved by mutableStateOf(false)
     private var gadgetPaired by mutableStateOf(false)
     private var grants by mutableStateOf(GrantState())
 
-    /** Set only by the Pair button, so the checklist's Grant does not start pairing. */
-    private var startPairingAfterGrant = false
-
-    private val nearbyPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        grants = readGrants()
-        val proceed = startPairingAfterGrant
-        startPairingAfterGrant = false
-        if (!proceed) return@registerForActivityResult
-        // The callback map is not the source of truth; re-read the grants.
-        val ble = Startup.bleGrants(this)
-        if (PairController.pairTap(ble.connect, ble.advertise) == PairController.PairTap.OpenPairing) {
-            beginPairing()
-        } else {
-            pairingActive = false
-            pairStatus = "Nearby devices permission was not granted"
-        }
-    }
-
     data class GrantState(
-        val nearby: Boolean = false,
         val overlay: Boolean = false,
         val fullScreen: Boolean = false,
         val battery: Boolean = false,
         val notifications: Boolean = false,
     ) {
         val allGranted: Boolean
-            get() = nearby && overlay && fullScreen && battery && notifications
+            get() = overlay && fullScreen && battery && notifications
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SystemBars.useDarkIcons(window)
         Notifier.ensureChannels(this)
         gadgetPaired = PairController.isPaired(this)
         askForMissingNotificationPermission()
-        handleLaunchIntent(intent)
+        // A configuration change recreates this activity with the same
+        // intent. Planting again would replace the auth session. The
+        // ViewModel and the Python session already survived.
+        if (savedInstanceState == null) handleLaunchIntent(intent)
+        else reconcileSignIn()
         setContent { MaterialTheme { StatusScreen() } }
         PairController.adoptBakedTokenIfUnset(this) {
             runOnUiThread { refreshPairingFacts() }
         }
         lifecycleScope.launch {
             // Cheap poll: grants change in system Settings (this activity is
-            // then paused), and pairing changes under the pairing thread.
+            // then paused).
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
                     val fresh = readGrants()
@@ -119,25 +99,54 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleLaunchIntent(intent)
     }
 
     /** Debug/testing entry (explicit adb intent, same trust boundary as
      *  the Muse command path): run one navigate command through the exact
-     *  production launch path. Used by the e2e scenario to verify the
-     *  fallback flow without a real Muse account. */
+     *  production launch path, or sit on the code step with an in-memory
+     *  auth session and no network call. */
     private fun handleLaunchIntent(intent: Intent?) {
-        val destination = intent?.getStringExtra("debug_navigate") ?: return
-        lifecycleScope.launch(Dispatchers.IO) {
-            NavLauncher.navigate(this@MainActivity, destination)
+        val destination = intent?.getStringExtra("debug_navigate")
+        if (destination != null) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                NavLauncher.navigate(this@MainActivity, destination)
+            }
+        }
+        if (intent?.getBooleanExtra("debug_sign_in_code", false) == true) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    val key = HatchLogin.plantPending(this@MainActivity)
+                    withContext(Dispatchers.Main) { signIn.showCodeStep(key) }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        signIn.status = e.message ?: e.javaClass.simpleName
+                    }
+                }
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        SystemBars.useDarkIcons(window)
         gadgetPaired = PairController.isPaired(this)
         refreshPairingFacts()
         grants = readGrants()
+        if (signIn.step != "contact") reconcileSignIn()
+    }
+
+    /** Keep the code step only while the same in-memory auth session exists. */
+    private fun reconcileSignIn() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val live = try {
+                HatchLogin.pendingKey(this@MainActivity)
+            } catch (e: Exception) {
+                return@launch
+            }
+            withContext(Dispatchers.Main) { signIn.reconcile(live) }
+        }
     }
 
     private fun refreshPairingFacts() {
@@ -151,11 +160,7 @@ class MainActivity : ComponentActivity() {
     private fun readGrants(): GrantState {
         val pm = getSystemService(PowerManager::class.java)
         val nm = getSystemService(android.app.NotificationManager::class.java)
-        val channel = nm?.getNotificationChannel(Notifier.CHANNEL_NAV)
-        val ble = Startup.bleGrants(this)
         return GrantState(
-            nearby = PairController.pairTap(ble.connect, ble.advertise) ==
-                PairController.PairTap.OpenPairing,
             overlay = Settings.canDrawOverlays(this),
             fullScreen = Build.VERSION.SDK_INT < 34 ||
                 nm?.canUseFullScreenIntent() == true,
@@ -169,42 +174,6 @@ class MainActivity : ComponentActivity() {
         if (missing.isNotEmpty()) {
             ActivityCompat.requestPermissions(this, missing.toTypedArray(), 1)
         }
-    }
-
-    /**
-     * Fire the system Nearby-devices prompt for whatever of
-     * BLUETOOTH_CONNECT and BLUETOOTH_ADVERTISE is still denied.
-     * [pairAfter] continues into the GATT window only when the result
-     * comes back granted.
-     */
-    private fun requestNearby(pairAfter: Boolean) {
-        val missing = Startup.missingBlePermissions(this)
-        if (missing.isEmpty()) {
-            if (pairAfter) beginPairing()
-            return
-        }
-        startPairingAfterGrant = pairAfter
-        if (pairAfter) {
-            pairingActive = true
-            pairStatus = "Requesting Nearby devices permission…"
-        }
-        nearbyPermissionLauncher.launch(missing.toTypedArray())
-    }
-
-    private fun beginPairing() {
-        pairingActive = true
-        pairStatus = "Opening pairing window…"
-        PairController.startPairing(
-            this,
-            onStatus = { s -> runOnUiThread { pairStatus = s } },
-            onDone = { ok ->
-                runOnUiThread {
-                    pairingActive = false
-                    refreshPairingFacts()
-                    if (ok) GadgetService.start(this)
-                }
-            },
-        )
     }
 
     @Composable
@@ -239,8 +208,8 @@ class MainActivity : ComponentActivity() {
                     Text(
                         when {
                             paired -> "Paired as a Muse Gadget. The service holds the session; Muse can invoke navigate."
-                            tokenSaved -> "Not paired. Sign in below with the code Muse sends you. Bluetooth Pair is the other path."
-                            else -> "Not paired. The SDK token is still saving. Sign in is below; Bluetooth Pair is the other path."
+                            tokenSaved -> "Not paired. Sign in below with the code Muse sends you."
+                            else -> "Not paired. The SDK token is still saving. Sign in is below."
                         }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -270,12 +239,6 @@ class MainActivity : ComponentActivity() {
                         if (g.allGranted) "All grants in place."
                         else "The gadget session and the navigation launch need each of these.",
                         style = MaterialTheme.typography.bodySmall,
-                    )
-                    GrantRow(
-                        label = "Nearby devices (Bluetooth)",
-                        done = g.nearby,
-                        actionLabel = if (g.nearby) null else "Grant",
-                        onAction = { requestNearby(pairAfter = false) },
                     )
                     GrantRow(
                         label = "Draw over other apps",
@@ -313,56 +276,6 @@ class MainActivity : ComponentActivity() {
 
             Card {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Pair with Bluetooth", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (tokenSaved) {
-                            "SDK token configured. It is stored in this app's private storage. " +
-                                "Paste a different token below only to replace it."
-                        } else {
-                            "Paste the SDK token for THIS device from gadgets.muse.ai (Developer > Devices > SDK token). " +
-                                "It is stored in this app's private storage only."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    var token by remember { mutableStateOf("") }
-                    OutlinedTextField(
-                        value = token,
-                        onValueChange = { token = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("SDK token") },
-                        singleLine = true,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                pairingActive = true
-                                PairController.saveToken(this@MainActivity, token) { err ->
-                                    runOnUiThread {
-                                        pairingActive = false
-                                        pairStatus = if (err == null) "SDK token saved" else "Invalid token: $err"
-                                        refreshPairingFacts()
-                                    }
-                                }
-                            },
-                            enabled = !pairingActive && token.isNotBlank(),
-                        ) { Text("Save token") }
-                    }
-                    HorizontalDivider()
-                    Text(
-                        "Optional. Same-phone Bluetooth scans often find nothing. Sign in above does not use Bluetooth. " +
-                            "To try this path, tap Pair and open the Muse app: Settings > Devices > Developer mode > Add Device.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Button(
-                        onClick = { requestNearby(pairAfter = true) },
-                        enabled = !pairingActive && tokenSaved,
-                    ) { Text("Pair (opens 10 min window)") }
-                    Text(pairStatus, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            Card {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Last command", style = MaterialTheme.typography.titleMedium)
                     val cmd = lastCommand
                     if (cmd == null) {
@@ -391,134 +304,135 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SignInCard(onPaired: () -> Unit) {
-        var contact by remember { mutableStateOf("") }
-        var code by remember { mutableStateOf("") }
-        var secondCode by remember { mutableStateOf("") }
-        var step by remember { mutableStateOf("contact") }
-        var methods by remember { mutableStateOf(listOf<String>()) }
-        var status by remember { mutableStateOf("") }
-        var busy by remember { mutableStateOf(false) }
-
-        fun clearSecrets() {
-            contact = ""
-            code = ""
-            secondCode = ""
-            methods = emptyList()
-        }
-
+        val step = signIn.step
+        val sessionKey = signIn.sessionKey
         Card {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier
+                    .padding(12.dp)
+                    .semantics {
+                        if (sessionKey.isNotEmpty()) {
+                            contentDescription = "sign-in-session $sessionKey"
+                        }
+                    },
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text("Sign in", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Muse emails or texts a code. The address and the code stay in memory only. " +
                         "Nothing is written except the device token this app mints.",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                Text(
+                    if (tokenSaved) {
+                        "SDK token configured. It is stored in this app's private storage."
+                    } else {
+                        "The SDK token for this install is still saving."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 if (step == "contact") {
                     OutlinedTextField(
-                        value = contact,
-                        onValueChange = { contact = it },
+                        value = signIn.contact,
+                        onValueChange = { signIn.contact = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Email or phone") },
                         singleLine = true,
                     )
                     Button(
                         onClick = {
-                            busy = true
-                            status = ""
-                            HatchLogin.sendCode(this@MainActivity, contact) { error ->
+                            signIn.busy = true
+                            signIn.status = ""
+                            HatchLogin.sendCode(this@MainActivity, signIn.contact) { key, error ->
                                 runOnUiThread {
-                                    busy = false
-                                    if (error == null) step = "code" else status = error
+                                    signIn.busy = false
+                                    if (error == null && !key.isNullOrBlank()) signIn.showCodeStep(key)
+                                    else signIn.status = error ?: "sign-in returned no session"
                                 }
                             }
                         },
-                        enabled = !busy && contact.isNotBlank(),
+                        enabled = !signIn.busy && signIn.contact.isNotBlank(),
                     ) { Text("Send code") }
                 }
                 if (step == "code" || step == "two_factor") {
                     OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it },
+                        value = signIn.code,
+                        onValueChange = { signIn.code = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Code") },
                         singleLine = true,
                     )
                     Button(
                         onClick = {
-                            busy = true
-                            status = ""
-                            HatchLogin.submitCode(this@MainActivity, code) { next, names, error ->
+                            signIn.busy = true
+                            signIn.status = ""
+                            HatchLogin.submitCode(this@MainActivity, signIn.code) { next, names, error ->
                                 runOnUiThread {
-                                    busy = false
+                                    signIn.busy = false
                                     when {
-                                        error != null -> status = error
-                                        next == "two_factor" -> {
-                                            methods = names
-                                            step = "two_factor"
-                                            status = ""
-                                        }
+                                        error != null -> signIn.status = error
+                                        next == "two_factor" -> signIn.showTwoFactor(names)
                                         next == "paired" -> {
-                                            clearSecrets()
+                                            signIn.clearSecrets()
                                             onPaired()
                                         }
-                                        else -> status = next.ifBlank { "sign-in returned no step" }
+                                        else -> signIn.status = next.ifBlank { "sign-in returned no step" }
                                     }
                                 }
                             }
                         },
-                        enabled = !busy && code.isNotBlank() && step == "code",
+                        enabled = !signIn.busy && signIn.code.isNotBlank() && step == "code",
                     ) { Text("Sign in") }
                 }
                 if (step == "two_factor") {
                     Text("A second code is required. Choose how Muse should send it.", style = MaterialTheme.typography.bodySmall)
-                    methods.forEachIndexed { index, label ->
+                    signIn.methods.forEachIndexed { index, label ->
                         OutlinedButton(
                             onClick = {
-                                busy = true
-                                status = ""
+                                signIn.busy = true
+                                signIn.status = ""
                                 HatchLogin.sendTwoFactor(this@MainActivity, index) { error ->
                                     runOnUiThread {
-                                        busy = false
-                                        if (error == null) step = "second_code" else status = error
+                                        signIn.busy = false
+                                        if (error == null) signIn.showSecondCode() else signIn.status = error
                                     }
                                 }
                             },
-                            enabled = !busy,
+                            enabled = !signIn.busy,
                         ) { Text(label) }
                     }
                 }
                 if (step == "second_code") {
                     OutlinedTextField(
-                        value = secondCode,
-                        onValueChange = { secondCode = it },
+                        value = signIn.secondCode,
+                        onValueChange = { signIn.secondCode = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Second code") },
                         singleLine = true,
                     )
                     Button(
                         onClick = {
-                            busy = true
-                            status = ""
-                            HatchLogin.finishTwoFactor(this@MainActivity, secondCode) { next, _, error ->
+                            signIn.busy = true
+                            signIn.status = ""
+                            HatchLogin.finishTwoFactor(this@MainActivity, signIn.secondCode) { next, _, error ->
                                 runOnUiThread {
-                                    busy = false
+                                    signIn.busy = false
                                     when {
-                                        error != null -> status = error
+                                        error != null -> signIn.status = error
                                         next == "paired" -> {
-                                            clearSecrets()
+                                            signIn.clearSecrets()
                                             onPaired()
                                         }
-                                        else -> status = next.ifBlank { "sign-in returned no step" }
+                                        else -> signIn.status = next.ifBlank { "sign-in returned no step" }
                                     }
                                 }
                             }
                         },
-                        enabled = !busy && secondCode.isNotBlank(),
+                        enabled = !signIn.busy && signIn.secondCode.isNotBlank(),
                     ) { Text("Confirm code") }
                 }
-                if (status.isNotEmpty()) {
-                    Text(status, style = MaterialTheme.typography.bodySmall)
+                if (signIn.status.isNotEmpty()) {
+                    Text(signIn.status, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

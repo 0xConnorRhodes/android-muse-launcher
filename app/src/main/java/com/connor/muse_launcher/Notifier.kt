@@ -56,7 +56,7 @@ object Notifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(ctx, CHANNEL_SESSION)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Muse Gadget")
             .setContentText(label)
             .setPriority(NotificationCompat.PRIORITY_LOW)

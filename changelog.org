@@ -1,5 +1,48 @@
 # Changelog
 
+## v5, Sign-in only: Bluetooth Pair removed, code step survives recreation, dark status-bar icons
+
+<2026-11-13 Fri>
+
+The "Pair with Bluetooth" card, the Nearby-devices grant row, and the
+whole BLE pairing path are gone: BleTransport.kt (GATT server +
+advertiser) is deleted, PairController loses startPairing and the grant
+gate, Startup loses the BLE grant helpers, and pairing.py keeps only
+identity, SDK token, and unpair. The manifest drops BLUETOOTH,
+BLUETOOTH_ADMIN, BLUETOOTH_CONNECT, and BLUETOOTH_ADVERTISE, the
+gadget session after pairing never used them (they were only for the
+pairing window). An already-paired install is untouched: nothing
+reads or writes pairing.json except sign-in and unpair, and the boot
+receiver still restarts the service from the existing pairing.json.
+
+The status screen is a light surface, so the status bar now requests
+the light appearance (dark icons): Theme.MuseLauncher sets
+windowLightStatusBar and MainActivity calls
+SystemBars.useDarkIcons(window) in onCreate and onResume. The ongoing
+notification icon swaps the Bluetooth glyph for the sync glyph.
+
+Sign-in state survives activity recreation (split-view resize, fold,
+rotation). The new SignInViewModel keeps the step and the auth
+session's waterfall id in SavedStateHandle; the email, phone, and
+codes stay in ViewModel memory and are never written to the handle,
+which the system persists to disk. The auth session itself lives in
+the Python process, which survives recreation. On resume the activity
+reconciles: if the in-memory Python session is gone (process death),
+the card drops back to the contact step instead of stranding a dead
+code field. Robolectric covers the recreation, and e2e plants a
+no-network session (debug_sign_in_code) and checks the code step and
+the same session key across a density change and across fold/unfold
+cycles; no scenario ever taps Send code.
+
+The e2e scenarios lose their BLE legs (permission prompt, pairing
+window, Advertising as) and gain the recreation checks. A lib.sh
+fix from this run: e2e_scroll_up_to_text sized its swipe by screen
+width, which on the unfolded fold (2076 wide) pushed the swipe end
+off-screen and canceled the gesture, and e2e_scroll_to_text fought
+Compose's overscroll rubber-band on targets straddling the status
+bar, both helpers now clamp the swipe to the display and nudge
+straddling targets down gently.
+
 ## v4, Sign in with a code, without Bluetooth
 
 <2026-11-13 Fri>

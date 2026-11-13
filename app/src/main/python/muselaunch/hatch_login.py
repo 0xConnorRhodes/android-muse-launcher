@@ -262,6 +262,31 @@ def _new_session(files_dir: str, post=None) -> Session:
     )
 
 
+def pending() -> str:
+    """JSON identity of the in-memory OTP session, or inactive.
+
+    The waterfall id is the session's correlation id. The temporary token,
+    auth_state, email, phone, and codes are not included.
+    """
+    session = _session
+    if session is None or not isinstance(session.auth_state, str) or not session.auth_state:
+        return json.dumps({"active": False, "waterfall_id": ""})
+    return json.dumps({"active": True, "waterfall_id": session.waterfall_id})
+
+
+def plant_pending_session(files_dir: str) -> str:
+    """Install an in-memory code-step session without calling the network.
+
+    Used by the resize regression test. Nothing is written to disk.
+    """
+    global _session
+    session = _new_session(files_dir)
+    session.temp_token = "planted"
+    session.auth_state = "planted"
+    _session = session
+    return session.waterfall_id
+
+
 def begin_sign_in(files_dir: str, contact: str) -> str:
     """Start a session and send the one-time code. Returns the flow name."""
     global _session

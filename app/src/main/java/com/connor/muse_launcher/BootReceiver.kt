@@ -8,7 +8,7 @@ import java.io.File
 /**
  * Restart the gadget session at boot, but only once the device has paired
  * (pairing.json in app-private storage). An unpaired gadget has nothing to
- * hold a session for and must not burn battery advertising nothing.
+ * hold a session for.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

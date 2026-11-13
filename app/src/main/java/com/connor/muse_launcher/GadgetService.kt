@@ -19,7 +19,7 @@ import java.lang.ref.WeakReference
  * [NavBridge].
  *
  * Foreground service type is specialUse (see the manifest comment): the
- * persistent BLE gadget + cloud session matches no platform category.
+ * persistent Muse cloud session matches no platform category.
  * dataSync is specifically excluded, Android 15 caps dataSync foreground
  * services at 6h/24h and forbids starting them from BOOT_COMPLETED, both
  * fatal for a gadget that must hold its session all day and restart at

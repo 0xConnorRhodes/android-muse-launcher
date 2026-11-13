@@ -15,7 +15,7 @@ object GadgetState {
      *  unpaired / connecting / connected / reconnecting / error. */
     val session = MutableStateFlow<String?>(null)
 
-    /** Gadget BLE/identity name once known (MuseGadgetXXXXXX). */
+    /** Gadget identity name once known (MuseGadgetXXXXXX). */
     val bleName = MutableStateFlow<String?>(null)
 
     /** The last navigate command and its result, for the status screen. */
