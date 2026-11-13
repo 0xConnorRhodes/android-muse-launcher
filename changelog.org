@@ -14,7 +14,8 @@ cannot mask the failure. Chaquopy packages the vendored SDK from the app
 root (`../vendor/...`, one level above the `:app` module). The status e2e
 scrolls to two targets, the footer, then Stop, instead of assuming the
 whole column is on screen. `Service()` is constructed without `guide`,
-which this SDK revision does not accept.
+which this SDK revision does not accept. BuildConfig.SOURCE_HASH carries
+the release script's source canary so a fresh APK can be deployed.
 
 ## v1, new app: Muse Launcher, a Muse Gadget hub with one command: navigate
 

@@ -45,6 +45,15 @@ android {
             // emulator. Python 3.11 covers both ABIs in Chaquopy 17.
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
+
+        // the release tooling passes -Papp.sourceHash and reads
+        // SRCHASH: back out of the APK. Without this field a fresh build
+        // looks stale and the script refuses to deploy.
+        buildConfigField(
+            "String",
+            "SOURCE_HASH",
+            "\"SRCHASH:" + providers.gradleProperty("app.sourceHash").getOrElse("dev") + "\""
+        )
     }
 
     buildTypes {
