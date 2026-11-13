@@ -37,6 +37,13 @@ adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
 e2e_launch "$PKG/.MainActivity"
+# Cold-boot environment flake: the wireless-debugging network prompt can
+# cover the window on a fresh emulator boot.
+for i in $(seq 1 10); do
+    e2e_text_on_screen "Allow wireless debugging on this network" || break
+    e2e_tap_text "Allow" || true
+    sleep 2
+done
 e2e_wait_text "Muse Launcher" 30
 e2e_wait_text "Session" 15
 e2e_wait_text "Start service" 15

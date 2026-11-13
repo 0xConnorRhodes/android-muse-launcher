@@ -122,6 +122,12 @@ for i in $(seq 1 45); do
         e2e_tap_text "Wait" || true
         sleep 2
     fi
+    # Cold-boot environment flake: the wireless-debugging network prompt
+    # covers the window on a fresh emulator boot.
+    if e2e_text_on_screen "Allow wireless debugging on this network"; then
+        e2e_tap_text "Allow" || true
+        sleep 2
+    fi
     if e2e_text_on_screen "Muse Launcher"; then
         break
     fi
