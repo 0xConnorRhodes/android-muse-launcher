@@ -7,8 +7,9 @@
 #
 # The single-column status screen must render fully on the near-square
 # unfolded inner display (2076x2152) and the narrow folded cover (1080x2424),
-# with no status-bar overlap and all sections present, and survive two
-# fold/unfold cycles without losing state or breaking layout.
+# with a legible status bar (dark icons), no status-bar overlap and all
+# sections present, and survive two fold/unfold cycles without losing the
+# sign-in code step (same in-memory auth session) or breaking layout.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="${E2E_PKG:?}"
@@ -19,8 +20,6 @@ adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-adb_e shell pm grant "$PKG" android.permission.BLUETOOTH_ADVERTISE >/dev/null 2>&1 || true
-adb_e shell pm grant "$PKG" android.permission.BLUETOOTH_CONNECT >/dev/null 2>&1 || true
 
 # Skip on non-foldable AVDs (no posture support there).
 STATE=$(adb_e shell cmd device_state print-state 2>/dev/null | tr -dc '0-9')
@@ -67,11 +66,18 @@ PY
     [ -f "$E2E_OUT/$name.png" ]
 }
 
-# Status header, grants checklist, and pair card. The footer brings Pair
-# and Last command on screen; scrolling back to the title returns to the
-# top for the next posture.
+# Session key of the planted code step ("sign-in-session <waterfall id>").
+session_key() {
+    e2e_dump | grep -oE 'sign-in-session [^" ]*' | head -1 | sed 's/^sign-in-session //'
+}
+
+# Status header, grants checklist, sign-in code step, Last command card.
+# The footer brings Last command on screen; scrolling back to the title
+# returns to the top for the next posture. Every posture re-checks the
+# light-status-bar appearance, the code step, and the session key.
+EXPECT_KEY=""
 shot_surfaces() { # LABEL
-    local label="$1"
+    local label="$1" key
     # The title is the topmost node. After a fold the column can sit with
     # the title scrolled off and absent from the dump, while Start service
     # is still visible, scrolling to the button then never reveals it.
@@ -79,21 +85,28 @@ shot_surfaces() { # LABEL
     e2e_wait_text "Muse Launcher" 20
     e2e_wait_text "Session" 10
     e2e_wait_text "Grants" 10
+    appearance=$(adb_e shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 'AppearanceRegion{LIGHT_STATUS_BARS' || true)
+    echo "$appearance" | grep -q 'LIGHT_STATUS_BARS' ||
+        { echo "e2e: $label, status bar not in light (dark icons) appearance: $appearance" >&2; exit 1; }
     e2e_screenshot_matching_display "${label}-status"
     e2e_scroll_to_text "Battery: Unrestricted" 12
-    e2e_wait_text "Nearby devices" 10
     e2e_wait_text "Draw over other apps" 10
     e2e_wait_text "Full-screen navigation notifications" 10
     e2e_screenshot_matching_display "${label}-grants"
-    e2e_scroll_to_text "Send code" 12
-    e2e_wait_text "Email or phone" 10
-    e2e_screenshot_matching_display "${label}-signin"
     e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse." 12
     e2e_wait_text "SDK token configured" 120
-    e2e_wait_text "Save token" 10
-    e2e_wait_text "Pair (opens 10 min window)" 10
     e2e_wait_text "None yet" 10
-    e2e_screenshot_matching_display "${label}-pair"
+    # The code step must still be the code step, same session.
+    e2e_wait_text "Code" 10
+    key=$(session_key)
+    [ -n "$key" ] || { echo "e2e: $label, no sign-in-session key on the code step" >&2; exit 1; }
+    if [ -z "$EXPECT_KEY" ]; then
+        EXPECT_KEY="$key"
+    elif [ "$key" != "$EXPECT_KEY" ]; then
+        echo "e2e: $label, session key changed ('$EXPECT_KEY' -> '$key')" >&2
+        exit 1
+    fi
+    e2e_screenshot_matching_display "${label}-signin-code"
     e2e_scroll_up_to_text "Muse Launcher" 10
     adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died during $label" >&2; exit 1; }
     note "$label OK ($(adb_e shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*x[0-9]*\).*/\1/p' | tail -1))"
@@ -109,12 +122,30 @@ for i in $(seq 1 45); do
         e2e_tap_text "Wait" || true
         sleep 2
     fi
+    # Cold-boot environment flake: the wireless-debugging network prompt
+    # covers the window on a fresh emulator boot.
+    if e2e_text_on_screen "Allow wireless debugging on this network"; then
+        e2e_tap_text "Allow" || true
+        sleep 2
+    fi
     if e2e_text_on_screen "Muse Launcher"; then
         break
     fi
     sleep 2
     [ "$i" = 45 ] && { echo "e2e: timed out waiting for Muse Launcher" >&2; exit 1; }
 done
+
+# v5: plant the in-memory auth session (no network, no real OTP) and sit
+# on the code entry step. debug_sign_in_code only plants on a fresh
+# activity; the fold cycles below recreate via configuration change.
+if e2e_text_on_screen "Pair with Bluetooth"; then
+    echo "e2e: Pair with Bluetooth card still on screen" >&2
+    exit 1
+fi
+adb_e shell am start -n "$PKG/.MainActivity" --ez debug_sign_in_code true
+e2e_wait_text "Code" 30
+[ -n "$(session_key)" ] || { echo "e2e: planted session missing" >&2; exit 1; }
+
 shot_surfaces "01-unfolded"
 
 # Two full fold/unfold cycles. Inset bugs pass a single static shot and
@@ -146,6 +177,10 @@ e2e_wait_text "unpaired" 20
 e2e_wait_text "Stop service" 15
 adb_e shell "dumpsys notification --noredact | grep -m1 'com.connor.muse_launcher'" >/dev/null ||
     { echo "e2e: session notification gone after fold" >&2; exit 1; }
+# The code step must survive the fold with the service up, too.
+e2e_wait_text "Code" 15
+key=$(session_key)
+[ "$key" = "$EXPECT_KEY" ] || { echo "e2e: session key changed after fold ('$EXPECT_KEY' -> '$key')" >&2; exit 1; }
 e2e_screenshot_matching_display "07-folded-service"
 adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died after fold with service up" >&2; exit 1; }
 
@@ -168,26 +203,6 @@ for i in $(seq 1 20); do
     [ "$i" = 20 ] && { echo "e2e: session notification did not clear after stop" >&2; exit 1; }
 done
 e2e_wait_text "Start service" 15
-
-# Pairing window, not a completed pair. Needs a Muse agent app to finish.
-adb_e shell svc bluetooth enable >/dev/null 2>&1 || true
-for i in $(seq 1 20); do
-    [ "$(adb_e shell settings get global bluetooth_on | tr -d '\r')" = "1" ] && break
-    sleep 1
-done
-e2e_scroll_to_text "Pair (opens 10 min window)" 12
-e2e_tap_text "Pair (opens 10 min window)"
-# On the near-square inner display the status line sits under the button
-# and Compose drops it until the footer is back on screen.
-for i in $(seq 1 20); do
-    e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse." 4 || true
-    if e2e_text_on_screen "Advertising as"; then
-        break
-    fi
-    sleep 1
-    [ "$i" = 20 ] && { echo "e2e: pairing window did not advertise" >&2; exit 1; }
-done
-e2e_screenshot_matching_display "09-pairing-window"
 
 adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died" >&2; exit 1; }
 echo "scenario: OK"

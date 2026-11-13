@@ -14,11 +14,23 @@ import org.json.JSONObject
 object HatchLogin {
     private const val TAG = "HatchLogin"
 
-    fun sendCode(context: Context, contact: String, onDone: (String?) -> Unit) {
-        call(context, onDone) { module, files ->
-            module.callAttr("begin_sign_in", files, contact)
-            null
-        }
+    /** On success, [onDone] gets the in-memory session's waterfall id. */
+    fun sendCode(context: Context, contact: String, onDone: (sessionKey: String?, error: String?) -> Unit) {
+        val app = context.applicationContext
+        val files = app.filesDir.absolutePath
+        Thread({
+            try {
+                Startup.ensurePython(app)
+                val module = Python.getInstance().getModule("muselaunch.hatch_login")
+                module.callAttr("begin_sign_in", files, contact)
+                val key = JSONObject(module.callAttr("pending").toString()).optString("waterfall_id")
+                if (key.isBlank()) onDone(null, "sign-in returned no session")
+                else onDone(key, null)
+            } catch (e: Exception) {
+                Log.w(TAG, "sign-in step failed: ${e.javaClass.simpleName}")
+                onDone(null, e.message ?: e.javaClass.simpleName)
+            }
+        }, "hatch-login").start()
     }
 
     /** Null error and step "paired", or step "two_factor" with method labels. */
@@ -37,6 +49,27 @@ object HatchLogin {
             module.callAttr("send_two_factor", index)
             null
         }
+    }
+
+    /** Waterfall id of the in-memory OTP session, or null when there is none. */
+    fun pendingKey(context: Context): String? {
+        val app = context.applicationContext
+        Startup.ensurePython(app)
+        val raw = Python.getInstance().getModule("muselaunch.hatch_login")
+            .callAttr("pending").toString()
+        val json = JSONObject(raw)
+        if (!json.optBoolean("active")) return null
+        val key = json.optString("waterfall_id")
+        return key.ifBlank { null }
+    }
+
+    /** In-memory code-step session for the resize test. No network call. */
+    fun plantPending(context: Context): String {
+        val app = context.applicationContext
+        Startup.ensurePython(app)
+        return Python.getInstance().getModule("muselaunch.hatch_login")
+            .callAttr("plant_pending_session", app.filesDir.absolutePath)
+            .toString()
     }
 
     fun finishTwoFactor(

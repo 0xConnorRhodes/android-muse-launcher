@@ -1,3 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MuseLauncher" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Light surface. windowLightStatusBar paints dark status-bar icons.
+         Target SDK 35 forces a transparent status bar, so without this flag
+         the clock and icons are white on the light window background. -->
+    <style name="Theme.MuseLauncher" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
 </resources>

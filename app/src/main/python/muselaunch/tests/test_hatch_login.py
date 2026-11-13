@@ -63,11 +63,11 @@ def test_node_id_is_the_sdk_derivation(tmp_path):
 
 def test_pairing_keys_match_the_sdk_writer():
     cli_keys = _record_keys((SDK_ROOT / "cli.py").read_text(encoding="utf-8"))
-    # The Android BLE path writes the same record in muselaunch.pairing.
-    overlay = Path(__file__).resolve().parents[1] / "pairing.py"
-    overlay_keys = _record_keys(overlay.read_text(encoding="utf-8"))
     assert cli_keys == set(hatch_login.PAIRING_KEYS)
-    assert overlay_keys == set(hatch_login.PAIRING_KEYS)
+    # Sign-in is the only writer. The overlay no longer opens a BLE setup.
+    overlay = (Path(__file__).resolve().parents[1] / "pairing.py").read_text(encoding="utf-8")
+    assert "run_pairing" not in overlay
+    assert "ble_setup" not in overlay
     service = (SDK_ROOT / "service.py").read_text(encoding="utf-8")
     for key in ("access_token", "refresh_token", "api_url_v2", "noise_host", "access_token_saved_at"):
         assert key in service
@@ -183,6 +183,79 @@ def test_two_factor_branch_then_mint(tmp_path):
     sent = next(call for call in script.calls if call["path"] == "/auth/two_factor/send_code")
     assert sent["body"]["method_id"] == "sms"
     assert sent["body"]["device_id"] == NODE
+
+
+def test_code_step_keeps_the_same_auth_session(tmp_path):
+    """A second lookup is the activity-recreation case: no new /auth/start."""
+    script = Script({
+        "/auth/start": ({"access_token": "temp-session"}, 200),
+        "/auth/send_otp": ({"auth_state": "state-1", "flow": "email"}, 200),
+        "/auth/confirm_otp": ({"abra_access_token": "abra-session"}, 200),
+        "/device_token/mint": ({"access_token": "device-access", "refresh_token": "device-refresh"}, 200),
+    })
+    session = _session(script)
+    session.start()
+    session.send_otp(CONTACT)
+    hatch_login._session = session
+    try:
+        first = json.loads(hatch_login.pending())
+        again = json.loads(hatch_login.pending())
+        assert first == again
+        assert first["active"] is True
+        assert first["waterfall_id"] == session.waterfall_id
+        assert "auth_state" not in first
+        assert CONTACT not in json.dumps(first)
+        assert "temp-session" not in json.dumps(first)
+        assert [call["path"] for call in script.calls] == ["/auth/start", "/auth/send_otp"]
+        files = tmp_path / "files"
+        (files / "musegadget").mkdir(parents=True)
+        hatch_login.submit_code(str(files), "123456")
+        confirm = next(call for call in script.calls if call["path"] == "/auth/confirm_otp")
+        assert confirm["body"]["auth_state"] == "state-1"
+        assert confirm["body"]["device_id"] == NODE
+    finally:
+        hatch_login._session = None
+
+
+def test_planted_session_is_stable_and_offline(tmp_path):
+    token = "mgst_" + "A" * 42 + "w"
+    files = tmp_path / "files"
+    state = files / "musegadget"
+    state.mkdir(parents=True)
+    (state / "identity.json").write_text(json.dumps({"mac": MAC}), encoding="utf-8")
+    (state / "sdk_token").write_text(token, encoding="utf-8")
+    try:
+        key = hatch_login.plant_pending_session(str(files))
+        pending = json.loads(hatch_login.pending())
+        assert pending == {"active": True, "waterfall_id": key}
+        assert json.loads(hatch_login.pending()) == pending
+        assert hatch_login._session is not None
+        assert hatch_login._session.auth_state == "planted"
+        assert not (state / "pairing.json").exists()
+        # The contact and the planted marker are not part of the public identity.
+        assert "planted" not in hatch_login.pending()
+        assert CONTACT not in hatch_login.pending()
+    finally:
+        hatch_login._session = None
+
+
+def test_existing_pairing_file_is_left_alone(tmp_path):
+    files = tmp_path / "files"
+    state = files / "musegadget"
+    state.mkdir(parents=True)
+    record = {key: "x" for key in hatch_login.PAIRING_KEYS}
+    record["token_type"] = "device"
+    (state / "pairing.json").write_text(json.dumps(record), encoding="utf-8")
+    hatch_login._session = None
+    from muselaunch.env import configure
+    from musegadget import config
+
+    configure(str(files))
+    assert json.loads(hatch_login.pending()) == {"active": False, "waterfall_id": ""}
+    loaded = config.load_json(config.PAIRING_FILE)
+    assert loaded is not None
+    assert set(loaded) == set(hatch_login.PAIRING_KEYS)
+    assert loaded["token_type"] == "device"
 
 
 def test_checkpoint_required_is_the_raw_body_and_writes_nothing(tmp_path):

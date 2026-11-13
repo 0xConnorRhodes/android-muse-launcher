@@ -14,22 +14,11 @@
          Granted by the user in Settings on Android 14+. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- The gadget session (BLE peripheral + Muse cloud socket + one-shot
-         navigation intents) matches no platform FGS category; see the
-         comment on GadgetService for why specialUse and not dataSync. -->
+    <!-- The gadget session (Muse cloud socket + one-shot navigation
+         intents) matches no platform FGS category; see the comment on
+         GadgetService for why specialUse and not dataSync. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-    <!-- BLE peripheral: the gadget advertises itself so the Muse app on the
-         same phone can pair. Runtime-granted at pairing time. -->
-    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission
-        android:name="android.permission.BLUETOOTH"
-        android:maxSdkVersion="30" />
-    <uses-permission
-        android:name="android.permission.BLUETOOTH_ADMIN"
-        android:maxSdkVersion="30" />
 
     <application
             android:allowBackup="false"
@@ -72,7 +61,7 @@
                 android:foregroundServiceType="specialUse">
             <property
                     android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                    android:value="Persistent Muse Gadget session: BLE pairing peripheral and Muse cloud command channel" />
+                    android:value="Persistent Muse Gadget session: Muse cloud command channel and navigation launch" />
         </service>
 
         <!-- Restart the gadget session after boot, but only once the
