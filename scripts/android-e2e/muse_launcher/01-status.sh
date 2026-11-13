@@ -139,6 +139,16 @@ e2e_wait_text "1600 Amphitheatre Pkwy" 20
 e2e_wait_text "fallback_notification" 20
 e2e_screenshot 06-navigate-fallback
 
+# The fallback's full-screen intent must have actually opened Maps
+# (LaunchProxyActivity trampoline -> ACTION_VIEW google.navigation:q=...).
+# Maps shows its first-run setup on the emulator; its presence in the
+# activity stack is the proof.
+for i in $(seq 1 10); do
+    adb_e shell "dumpsys activity activities | grep -q maps/com.google.android.maps.MapsActivity" && break
+    sleep 1
+    [ "$i" = 10 ] && { echo "e2e: fallback launch did not open Maps" >&2; exit 1; }
+done
+
 # ------------------------------------------------------------- service stop
 # The fallback "Tap to navigate" notification is a different record and
 # may still be posted; only the ongoing session notification (id=1) must
