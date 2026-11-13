@@ -83,7 +83,9 @@ class MainActivity : ComponentActivity() {
             // then paused), and pairing changes under the pairing thread.
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
-                    grants = readGrants()
+                    val fresh = readGrants()
+                    // Data-class equality: don't recompose every second.
+                    if (fresh != grants) grants = fresh
                     delay(1000)
                 }
             }

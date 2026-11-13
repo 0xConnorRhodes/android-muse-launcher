@@ -156,6 +156,9 @@ class GadgetService : Service() {
         destroyed = true
         if (state != "error") lastState = "stopped"
         GadgetState.service.value = "stopped"
+        // Clear the python session state too: the chip must show stopped,
+        // not a stale "unpaired"/"connected" from a dead session.
+        GadgetState.session.value = null
         try {
             if (bridge != null && Python.isStarted()) {
                 Python.getInstance().getModule("muselaunch.service").callAttr("stop")
