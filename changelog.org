@@ -1,5 +1,19 @@
 # Changelog
 
+## v5, e2e hardening: fallback proven all the way to Maps
+
+<2026-11-13 Fri>
+
+Consolidation release after the session-state/srcDirs/guide fixes: the
+status scenario now also asserts that the fallback's full-screen intent
+actually opened Google Maps on the emulator (LaunchProxyActivity
+trampoline -> ACTION_VIEW google.navigation:q=…, checked in the activity
+stack), and the fold scenario screenshots status/grants/sign-in/pair per
+posture across two fold/unfold cycles with the service running in both.
+Runs green on the phone AVD and the pixel_9_pro_fold AVD on the merged
+tree; unit tests (Robolectric) and the host pytest suite pass. Shipped as
+v5 over the deployed v4.
+
 ## v4, Sign in with a code, without Bluetooth
 
 <2026-11-13 Fri>
