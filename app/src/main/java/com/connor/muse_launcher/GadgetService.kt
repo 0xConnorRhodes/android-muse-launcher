@@ -53,7 +53,7 @@ class GadgetService : Service() {
 
         /** Python observer pushes its session state through NavBridge. */
         fun onSessionState(state: String) {
-            instance.get()?.setState(state)
+            instance.get()?.setSession(state)
         }
 
         fun isPaired(context: Context): Boolean =
@@ -61,7 +61,10 @@ class GadgetService : Service() {
     }
 
     private var bridge: NavBridge? = null
-    private var state = "starting"
+    /** Kotlin service lifecycle: stopped/starting/running/error. */
+    private var state = "stopped"
+    /** Python observer's session state; drives the notification + chip. */
+    @Volatile private var sessionState: String? = null
     @Volatile private var destroyed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -69,7 +72,7 @@ class GadgetService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = WeakReference(this)
-        lastState = "starting"
+        setState("starting")
         Notifier.ensureChannels(this)
         foreground()
         if (!destroyed && runner?.isAlive != true) bridge = NavBridge(this)
@@ -92,6 +95,7 @@ class GadgetService : Service() {
         }
         if (runner?.isAlive != true) {
             runner = Thread({ runLoop(startId) }, "musegadget").apply { start() }
+            setState("running")
         } else if (NavBridge.current !== bridge) {
             setState("stopping")
             stopSelf(startId)
@@ -122,16 +126,35 @@ class GadgetService : Service() {
                 bridge,
             )
         } catch (e: Exception) {
-            state = "error"
-            lastState = "error"
-            // Stack traces can embed command parameters. Report the class only.
+            // Do not assign `state` here. setState() no-ops when the field
+            // already equals the new value, so a background write of "error"
+            // would drop the main-thread publish and leave the UI on
+            // "running". Messages can embed command parameters (and, if a
+            // token were ever interpolated, the token): log the class and
+            // the stack frames, never the message text.
             Log.e(TAG, "Runtime stopped: ${e.javaClass.simpleName}")
+            if (BuildConfig.DEBUG) Log.e(TAG, "python frames:\n${debugFrames(e)}")
             Notifier.postError(this, "Gadget session stopped: ${e.javaClass.simpleName}")
-            Handler(Looper.getMainLooper()).post { setState("error") }
+            Handler(Looper.getMainLooper()).post {
+                // A dead runtime must not keep a stale observer word
+                // ("unpaired", "connected") masking the lifecycle error.
+                sessionState = null
+                GadgetState.session.value = null
+                setState("error")
+            }
         } finally {
             stopSelf(startId)
         }
     }
+
+    /** Stack locations only. Exception messages can carry command
+     *  parameters, so they stay out of logcat even on debug builds. */
+    private fun debugFrames(error: Throwable): String =
+        error.stackTraceToString().lineSequence()
+            .map { it.trimStart() }
+            .filter { it.startsWith("at ") || it.startsWith("File \"") }
+            .joinToString("\n")
+            .take(2000)
 
     private fun setState(value: String) {
         if (state == value || destroyed) return
@@ -141,10 +164,21 @@ class GadgetService : Service() {
         foreground()
     }
 
+    private fun setSession(value: String) {
+        if (destroyed || sessionState == value) return
+        sessionState = value
+        GadgetState.session.value = value
+        foreground()
+    }
+
+    /** The notification shows the session state when Python has one,
+     *  else the Kotlin service lifecycle. */
+    private fun notificationState(): String = sessionState ?: state
+
     private fun foreground() {
         if (destroyed) return
         try {
-            startForeground(NOTIFICATION_ID, Notifier.sessionNotification(this, state))
+            startForeground(NOTIFICATION_ID, Notifier.sessionNotification(this, notificationState()))
         } catch (_: RuntimeException) {
             destroyed = true
             Toast.makeText(this, "Could not start the gadget service", Toast.LENGTH_LONG).show()

@@ -1,5 +1,21 @@
 # Changelog
 
+## Session state no longer overwrites the service lifecycle
+
+<2026-11-13 Fri>
+
+The Python observer's words (unpaired, connecting, connected, reconnecting)
+were published through the same setter as the Kotlin service lifecycle, so
+a live session flipped the status button back to "Start service" and the
+ongoing notification followed the wrong field. Those are separate now: the
+chip and the notification follow the observer, Start/Stop follows
+stopped/starting/running/error, and an error clears the observer word so it
+cannot mask the failure. Chaquopy packages the vendored SDK from the app
+root (`../vendor/...`, one level above the `:app` module). The status e2e
+scrolls to two targets, the footer, then Stop, instead of assuming the
+whole column is on screen. `Service()` is constructed without `guide`,
+which this SDK revision does not accept.
+
 ## v1, new app: Muse Launcher, a Muse Gadget hub with one command: navigate
 
 <2026-11-14 Fri>

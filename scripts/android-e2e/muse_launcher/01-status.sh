@@ -24,11 +24,8 @@ adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&
 e2e_launch "$PKG/.MainActivity"
 e2e_wait_text "Muse Launcher" 30
 e2e_wait_text "Session" 15
-e2e_wait_text "Grants" 15
-e2e_wait_text "Pair" 15
-e2e_wait_text "Last command" 15
 e2e_wait_text "Start service" 15
-e2e_screenshot 01-status-fresh
+e2e_screenshot 01-status-top
 
 # ------------------------------------------------------------------ service
 e2e_tap_text "Start service"
@@ -40,23 +37,41 @@ adb_e shell "dumpsys notification --noredact | grep -m1 'com.connor.muse_launche
 e2e_wait_text "Stop service" 30
 e2e_screenshot 02-service-running-unpaired
 
+# --------------------------------------------------- bottom of the screen
+# One scroll to the footer puts the Pair and Last command cards in view.
+# e2e_scroll_to_text matches the node's full text, not a substring.
+e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse."
+e2e_wait_text "Save token" 15
+e2e_wait_text "Pair (opens 10 min window)" 15
+e2e_wait_text "None yet" 15
+e2e_screenshot 03-pair-and-last-command
+
 # ------------------------------------------------------------ navigate path
 # Overlay NOT granted on the emulator -> the command must take the
 # fallback-notification path, and "home" must resolve to the saved address.
 adb_e shell am start -n "$PKG/.MainActivity" -e debug_navigate home
-e2e_wait_text "1600 Amphitheatre Pkwy" 30
-e2e_wait_text "fallback_notification" 30
-e2e_screenshot 03-navigate-fallback
+# Let the heads-up dismiss, then scroll the grown result card fully on
+# screen. Off-screen Compose text is absent from the dump, and a swipe
+# that starts on the heads-up pulls the shade down instead.
+sleep 8
+e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse."
+e2e_wait_text "1600 Amphitheatre Pkwy" 20
+e2e_wait_text "fallback_notification" 20
+e2e_screenshot 04-navigate-fallback
 
 # ------------------------------------------------------------- service stop
+# The fallback "Tap to navigate" notification is a different record and
+# may still be posted; only the ongoing session notification (id=1) must
+# clear. Its title stays "Muse Gadget".
+e2e_scroll_up_to_text "Stop service"
 e2e_tap_text "Stop service"
 for i in $(seq 1 20); do
-    adb_e shell "dumpsys notification --noredact | grep -q 'com.connor.muse_launcher'" || break
+    adb_e shell "dumpsys notification --noredact" | tr -d '\r' | grep -q 'pkg=com.connor.muse_launcher user=.* id=1 ' || break
     sleep 1
     [ "$i" = 20 ] && { echo "e2e: session notification did not clear after stop" >&2; exit 1; }
 done
 e2e_wait_text "Start service" 15
-e2e_screenshot 04-service-stopped
+e2e_screenshot 05-service-stopped
 
 # The app process must still be alive (no crash anywhere above).
 adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died" >&2; exit 1; }

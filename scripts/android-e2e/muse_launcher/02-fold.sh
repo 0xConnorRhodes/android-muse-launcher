@@ -64,40 +64,87 @@ PY
     [ -f "$E2E_OUT/$name.png" ]
 }
 
-assert_screen_intact() { # LABEL
+# Status header, grants checklist, and pair card. The footer brings Pair
+# and Last command on screen; scrolling back to the title returns to the
+# top for the next posture.
+shot_surfaces() { # LABEL
     local label="$1"
+    # The title is the topmost node. After a fold the column can sit with
+    # the title scrolled off and absent from the dump, while Start service
+    # is still visible, scrolling to the button then never reveals it.
+    e2e_scroll_up_to_text "Muse Launcher" 10
     e2e_wait_text "Muse Launcher" 20
     e2e_wait_text "Session" 10
-    e2e_wait_text "Last command" 10
-    e2e_screenshot_matching_display "05-$label"
-    note "$label OK ($(adb_e shell wm size | tr -dc '0-9x' | head -c 12))"
+    e2e_wait_text "Grants" 10
+    e2e_screenshot_matching_display "${label}-status"
+    e2e_scroll_to_text "Battery: Unrestricted" 12
+    e2e_wait_text "Nearby devices" 10
+    e2e_wait_text "Draw over other apps" 10
+    e2e_wait_text "Full-screen navigation notifications" 10
+    e2e_screenshot_matching_display "${label}-grants"
+    e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse." 12
+    e2e_wait_text "Save token" 10
+    e2e_wait_text "Pair (opens 10 min window)" 10
+    e2e_wait_text "None yet" 10
+    e2e_screenshot_matching_display "${label}-pair"
+    e2e_scroll_up_to_text "Muse Launcher" 10
+    adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died during $label" >&2; exit 1; }
+    note "$label OK ($(adb_e shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*x[0-9]*\).*/\1/p' | tail -1))"
 }
 
 e2e_launch "$PKG/.MainActivity"
-assert_screen_intact "unfolded-initial"
+shot_surfaces "01-unfolded"
 
-# Two full fold/unfold cycles, re-checking layout each time (inset and
-# padding bugs are stateful; a single static posture proves little).
+# Two full fold/unfold cycles. Inset bugs pass a single static shot and
+# drift on the later cycle, so re-screenshot every posture.
 adb_e emu fold >/dev/null 2>&1
 sleep 3
-assert_screen_intact "folded-1"
+shot_surfaces "02-folded"
 adb_e emu unfold >/dev/null 2>&1
 sleep 3
-assert_screen_intact "unfolded-2"
+shot_surfaces "03-unfolded"
 adb_e emu fold >/dev/null 2>&1
 sleep 3
-assert_screen_intact "folded-2"
+shot_surfaces "04-folded"
 adb_e emu unfold >/dev/null 2>&1
 sleep 3
-assert_screen_intact "unfolded-final"
+shot_surfaces "05-unfolded"
 
-# Service + debug navigate still work after the posture churn.
+# Service + notification in both postures, still with no token and no pairing.
+e2e_scroll_to_text "Start service" 12
 e2e_tap_text "Start service"
 e2e_wait_text "unpaired" 120
+e2e_wait_text "Stop service" 30
+adb_e shell "dumpsys notification --noredact | grep -m1 'com.connor.muse_launcher'" >/dev/null ||
+    { echo "e2e: no session notification posted (unfolded)" >&2; exit 1; }
+e2e_screenshot_matching_display "06-unfolded-service"
+adb_e emu fold >/dev/null 2>&1
+sleep 3
+e2e_wait_text "unpaired" 20
+e2e_wait_text "Stop service" 15
+adb_e shell "dumpsys notification --noredact | grep -m1 'com.connor.muse_launcher'" >/dev/null ||
+    { echo "e2e: session notification gone after fold" >&2; exit 1; }
+e2e_screenshot_matching_display "07-folded-service"
+adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died after fold with service up" >&2; exit 1; }
+
+# Debug navigate still resolves "work" after the posture churn. Overlay is
+# not granted, so the result is the fallback notification.
+adb_e emu unfold >/dev/null 2>&1
+sleep 3
 adb_e shell am start -n "$PKG/.MainActivity" -e debug_navigate work
+sleep 2
+e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse." 12
 e2e_wait_text "1 Infinite Loop" 30
-e2e_screenshot_matching_display "06-unfolded-service-navigate"
+e2e_wait_text "fallback_notification" 20
+e2e_screenshot_matching_display "08-unfolded-navigate"
+sleep 8
+e2e_scroll_up_to_text "Stop service" 10
 e2e_tap_text "Stop service"
+for i in $(seq 1 20); do
+    adb_e shell "dumpsys notification --noredact" | tr -d '\r' | grep -q 'pkg=com.connor.muse_launcher user=.* id=1 ' || break
+    sleep 1
+    [ "$i" = 20 ] && { echo "e2e: session notification did not clear after stop" >&2; exit 1; }
+done
 e2e_wait_text "Start service" 15
 
 adb_e shell pidof "$PKG" >/dev/null || { echo "e2e: app process died" >&2; exit 1; }
