@@ -198,7 +198,7 @@ e2e_wait_text "fallback_notification" 20
 e2e_screenshot_matching_display "08-unfolded-navigate"
 
 # v7: places_set lands on the Places card in the unfolded posture...
-adb_e shell am start -n "$PKG/.MainActivity" --es debug_command places_set --es debug_params '{"name": "gym", "query": "1 Market St, San Francisco, CA 94105"}'
+adb_e shell "am start -n $PKG/.MainActivity --es debug_command places_set --es debug_params '{\"name\": \"gym\", \"query\": \"1 Market St, San Francisco, CA 94105\"}'"
 sleep 2
 e2e_scroll_to_text "Commands: navigate, open, intent, places_list, places_set, places_delete. No shell, file or generic commands are exposed to Muse." 12
 e2e_wait_text "gym →" 20
@@ -206,12 +206,12 @@ e2e_screenshot_matching_display "09-unfolded-places"
 # ...and the folded posture shows the same cards with the place set.
 adb_e emu fold >/dev/null 2>&1
 sleep 3
-e2e_scroll_to_text "gym →" 12
+e2e_scroll_to_text "gym → 1 Market St, San Francisco, CA 94105" 12
 e2e_wait_text "1 Market St" 15
 e2e_wait_text "fallback_notification" 15
 e2e_screenshot_matching_display "10-folded-places"
 # Clean up the store so the scenario is repeatable.
-adb_e shell am start -n "$PKG/.MainActivity" --es debug_command places_delete --es debug_params '{"name": "gym"}'
+adb_e shell "am start -n $PKG/.MainActivity --es debug_command places_delete --es debug_params '{\"name\": \"gym\"}'"
 sleep 2
 adb_e shell "run-as $PKG cat files/places.json" | grep -q "1 Market St" &&
     { echo "e2e: places_delete did not remove the place" >&2; exit 1; }

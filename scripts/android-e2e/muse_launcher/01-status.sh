@@ -168,11 +168,14 @@ for i in $(seq 1 15); do
 done
 e2e_screenshot 06b-maps-opened
 # Maps is foreground now; bring the app back for the service-stop leg.
-# The task comes to front without recreating, so the column is wherever
-# the navigate leg left it, wait for a card that is in the dump there,
-# and let the stop section's scroll-up handle the rest.
+# The task comes to front without recreating, and the column stays wherever
+# the navigate leg left it, scrolled far enough that upper sections are
+# pruned from dumps, so check foreground by activity record and let the
+# stop section's scroll-up handle the rest.
 e2e_launch "$PKG/.MainActivity"
-e2e_wait_text "Grants" 30
+sleep 2
+adb_e shell "dumpsys activity activities | grep topResumedActivity | grep -q com.connor.muse_launcher" \
+    || { echo "e2e: app did not come back to the front" >&2; exit 1; }
 
 # ------------------------------------------------------------- service stop
 # The fallback "Tap to navigate" notification is a different record and

@@ -1,5 +1,73 @@
 # Changelog
 
+## v7, the retired Launcher's full capability set, as typed gadget commands
+
+<2026-11-13 Fri>
+
+Muse Launcher now replaces the retired old Launcher system (the
+UnifiedPush/ntfy backend, archived 2026-11-13) outright. On top of v6's
+navigate, the gadget catalog gains `open` (a plain ACTION_VIEW on any URI,
+no app pinned), `intent` (the old backend's full arbitrary Android intent
+spec: action, data, package, component, type, categories, flags by name or
+raw int, and typed extras, string/int/float/bool/string-array/int-array,
+plain values inferring their type like the old signer's normalizer did),
+and `places_list` / `places_set` / `places_delete` over the launcher's own
+places map. Per the standing decision the intent scope is fully
+arbitrary: no allowlist; validation is structural only. The recorded
+data+type gotcha from the old build is preserved: setType clears the data
+URI, so a spec carrying both sets them together.
+
+Place resolution moves with the times. The launcher's own map is no longer
+a hardcoded constant: Places.kt persists places.json in app-private
+storage, seeds home/work/church, and is editable through the places
+commands (case-insensitive, list/set/delete). Your own places store
+stays the FIRST resolver, and it lives caller-side now that there is no
+backend: Muse looks a generic place name up against
+GET /reminders/places (it already holds authenticated access) and sends
+the resolved address or 'lat,lng' as the navigate destination; bare names
+fall through to the on-device map, and street addresses and descriptive
+text pass straight through. The command spec's description documents this
+protocol for the caller, and the app's launch path stays local-first: no
+network, no new secrets on the phone.
+
+All three launch commands share one flow (Launcher.kt, the old
+NavLauncher/NavPlanner/NavCommand renamed to Launcher/LaunchPlanner and
+GadgetCommands): direct start under the draw-over-other-apps grant, else
+the shade-proven fallback, a high-importance full-screen-intent
+notification, kept from v6's e2e because the heads-up presentation is
+transient while the shade tap is reliable. The notification now carries
+the whole IntentSpec JSON and LaunchProxyActivity rebuilds the exact
+intent, so navigate, open and intent all fall back through one tested
+trampoline. Results keep the established contract: status
+launched_direct | fallback_notification | failed with the raw reason,
+plus locked. Python calls Kotlin through GadgetBridge (NavBridge renamed)
+whose six methods all dispatch into GadgetCommands.invoke, the same
+dispatcher the debug intent drives via debug_command + debug_params, one
+trust boundary. The executor maps launch results to
+ok({status, locked, query|target}) and passes places payloads through,
+refusing everything else by name. The status screen gains a Places card
+and shows the command name, input and raw failure reason in the Last
+command card.
+
+Tests: host pytest 53 (catalog shapes, validate incl. intent flags/extras
+structure, executor dispatch and mapping); Robolectric 54 (IntentSpec
+parse/build incl. the data+type gotcha and typed extras with exact Java
+types, Places seeding/set/delete/persistence, LaunchPlanner and result
+JSON, GadgetCommands dispatch through the fallback path). e2e: new
+03-commands scenario proves navigate by place name, a places
+set/list/delete round trip (card + places.json + logcat result), navigate
+to the newly set place, an https open and an intent with typed extras
+ending in real launches (Chrome / Settings via the shade-tap fallback),
+and the raw error surfacing in the card; 01-status and 02-fold updated
+for the new footer text with 02 gaining per-posture card screenshots and
+a places leg; three scenario fixes on the way (scroll targets must be
+exact full node text, the FSI presentation opens the shade so it must be
+collapsed before scrolling the column, and the shade is invisible to
+uiautomator dumps so its taps are fixed-coordinate with the launch
+asserted from the activity stack). Green on the phone AVD and the
+pixel_9_pro_fold AVD; screenshots read in both postures across two
+fold/unfold cycles.
+
 ## v6, Sign-in only: Bluetooth Pair removed, code step survives recreation, dark status-bar icons
 
 <2026-11-13 Fri>

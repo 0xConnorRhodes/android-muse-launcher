@@ -1,10 +1,12 @@
 # Muse Launcher
 
 A Muse Gadget on the phone: pairs with a Muse agent as a separate gadget
-device and exposes exactly ONE command, `navigate`, which opens Google Maps
-turn-by-turn navigation. The persistent gadget session (BLE peripheral +
-Muse cloud channel) lives in a foreground service, so the command arrives
-anywhere, locked screen included.
+device and exposes the old Launcher system's capability set as typed gadget
+commands: `navigate` (Maps turn-by-turn), `open` (any URI), `intent` (the
+full arbitrary Android intent spec), and `places_list` / `places_set` /
+`places_delete` over the launcher's own places map. The persistent gadget
+session (Muse cloud channel) lives in a foreground service, so commands
+arrive anywhere, locked screen included.
 
 Same-phone Bluetooth pairing does not show this gadget in the Muse app's
 scan. Sign-in (adapted from [hatch-login](https://github.com/jmccardle/hatch-login),
@@ -33,17 +35,21 @@ app/src/main/java/…/              <- Kotlin: GATT transport, service, UI, navi
 - State (identity.json, pairing.json, sdk_token) lives in app-private
   storage via `MUSEGADGET_STATE_DIR` pointed at `filesDir/musegadget`.
 - The command catalog is replaced wholesale in `muselaunch.service.main`:
-  Muse sees `navigate` only, and `muselaunch.compat.LauncherExecutor`
+  Muse sees the six gadget commands only, and `muselaunch.compat.LauncherExecutor`
   refuses every other command by name (system.run, file.read, file.write,
   device.health never run).
-- navigate resolves home/work/church against a built-in places map
-  (case-insensitive exact match) in Kotlin (`NavCommand`), then launches
-  Maps the proven way from `the retired in-fleet launcher app`: direct
-  `startActivity` under the draw-over-other-apps exemption, falling back
-  to a high-importance full-screen-intent notification through
-  `LaunchProxyActivity`. Result (launched_direct / fallback_notification /
-  failed + locked) returns to Muse as the command result. Python calls
-  Kotlin through the `NavBridge` object (JSON string in/out).
+- navigate resolves bare names against the launcher's own places map
+  (Kotlin `Places`, seeded home/work/church, editable via the places
+  commands); Muse resolves your own places store first, caller-side,
+  and sends the resolved address. All three launch commands share the
+  proven path from `the retired in-fleet launcher app`: direct `startActivity` under
+  the draw-over-other-apps exemption, falling back to a high-importance
+  full-screen-intent notification through `LaunchProxyActivity` (the
+  notification carries the full IntentSpec JSON). Result
+  (launched_direct / fallback_notification / failed + reason + locked)
+  returns to Muse as the command result. Python calls Kotlin through the
+  `GadgetBridge` object (JSON string in/out); `GadgetCommands.invoke` is
+  the one dispatcher, also driven by the debug intent.
 - The foreground service is `specialUse`: dataSync is capped at 6h/24h on
   Android 15 and banned from boot starts; remoteMessaging and
   connectedDevice describe other use cases. A `BOOT_COMPLETED` receiver
