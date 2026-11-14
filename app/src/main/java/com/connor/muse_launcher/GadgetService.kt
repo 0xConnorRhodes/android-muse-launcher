@@ -16,7 +16,7 @@ import java.lang.ref.WeakReference
  * One in-process gadget runtime with observable connection state and a
  * graceful stop. The blocking Python service main() (the vendored SDK's
  * cloud session) runs on a dedicated thread; Android-side work goes through
- * [NavBridge].
+ * [GadgetBridge].
  *
  * Foreground service type is specialUse (see the manifest comment): the
  * persistent Muse cloud session matches no platform category.
@@ -72,7 +72,7 @@ class GadgetService : Service() {
             }, "gadget-restart").start()
         }
 
-        /** Python observer pushes its session state through NavBridge. */
+        /** Python observer pushes its session state through GadgetBridge. */
         fun onSessionState(state: String) {
             instance.get()?.setSession(state)
         }
@@ -81,7 +81,7 @@ class GadgetService : Service() {
             java.io.File(context.filesDir, "musegadget/pairing.json").exists()
     }
 
-    private var bridge: NavBridge? = null
+    private var bridge: GadgetBridge? = null
     /** Kotlin service lifecycle: stopped/starting/running/error. */
     private var state = "stopped"
     /** Python observer's session state; drives the notification + chip. */
@@ -96,7 +96,7 @@ class GadgetService : Service() {
         setState("starting")
         Notifier.ensureChannels(this)
         foreground()
-        if (!destroyed && runner?.isAlive != true) bridge = NavBridge(this)
+        if (!destroyed && runner?.isAlive != true) bridge = GadgetBridge(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -107,7 +107,7 @@ class GadgetService : Service() {
                 if (!destroyed) {
                     if (runner?.isAlive == true) onStartCommand(intent, flags, startId)
                     else {
-                        bridge = NavBridge(this)
+                        bridge = GadgetBridge(this)
                         onStartCommand(intent, flags, startId)
                     }
                 }
@@ -117,7 +117,7 @@ class GadgetService : Service() {
         if (runner?.isAlive != true) {
             runner = Thread({ runLoop(startId) }, "musegadget").apply { start() }
             setState("running")
-        } else if (NavBridge.current !== bridge) {
+        } else if (GadgetBridge.current !== bridge) {
             setState("stopping")
             stopSelf(startId)
         }

@@ -1,7 +1,9 @@
-"""Host tests for the navigate-only executor.
+"""Host tests for the six-command executor.
 
-The executor must refuse every upstream command by name and map the Kotlin
-bridge's result JSON to the upstream ok()/error() shapes.
+The executor must refuse every upstream command by name, dispatch launch
+commands (navigate, open, intent) to the Kotlin bridge and map the
+LaunchResult JSON to the upstream ok()/error() shapes, and pass places
+payloads through unchanged.
 """
 
 import json
@@ -12,15 +14,34 @@ from muselaunch.compat import LauncherExecutor, android_account, check_upstream_
 
 
 class FakeNative:
-    """Stands in for the Kotlin NavBridge (JSON string in/out)."""
+    """Stands in for the Kotlin GadgetBridge (JSON string in/out, one
+    method per command, like the real bridge)."""
 
-    def __init__(self, reply):
-        self.reply = reply
+    def __init__(self, replies=None):
+        self.replies = replies or {}
         self.calls = []
 
+    def _reply(self, method, params_json):
+        self.calls.append((method, json.loads(params_json)))
+        return self.replies.get(method, json.dumps({"ok": False, "reason": "no fake reply"}))
+
     def navigate(self, params_json):
-        self.calls.append(json.loads(params_json))
-        return self.reply
+        return self._reply("navigate", params_json)
+
+    def open(self, params_json):
+        return self._reply("open", params_json)
+
+    def intent(self, params_json):
+        return self._reply("intent", params_json)
+
+    def placesList(self, params_json):
+        return self._reply("places_list", params_json)
+
+    def placesSet(self, params_json):
+        return self._reply("places_set", params_json)
+
+    def placesDelete(self, params_json):
+        return self._reply("places_delete", params_json)
 
 
 @pytest.fixture
@@ -53,25 +74,27 @@ def test_refuses_arbitrary_names(executor):
     assert "unsupported command" in result["error"]
 
 
+# -- navigate -----------------------------------------------------------------
+
 def test_navigate_calls_native_with_destination_only(executor):
-    executor._native = FakeNative(
-        json.dumps({"ok": True, "status": "launched_direct", "locked": False, "query": "1600 Amphitheatre Pkwy, Mountain View, CA 94043"})
-    )
+    executor._native = FakeNative({
+        "navigate": json.dumps({"ok": True, "status": "launched_direct", "locked": False, "target": "1600 Amphitheatre Pkwy, Mountain View, CA 94043"}),
+    })
     result = executor.run("navigate", {"destination": "HoMe"})
     assert result["ok"] is True
     assert result["payload"] == {
         "status": "launched_direct",
         "locked": False,
-        "query": "1600 Amphitheatre Pkwy, Mountain View, CA 94043",
+        "target": "1600 Amphitheatre Pkwy, Mountain View, CA 94043",
     }
     # Python resolves nothing: the raw destination reaches Kotlin.
-    assert executor._native.calls == [{"destination": "HoMe"}]
+    assert executor._native.calls == [("navigate", {"destination": "HoMe"})]
 
 
 def test_navigate_maps_fallback_result(executor):
-    executor._native = FakeNative(
-        json.dumps({"ok": True, "status": "fallback_notification", "locked": True, "query": "downtown"})
-    )
+    executor._native = FakeNative({
+        "navigate": json.dumps({"ok": True, "status": "fallback_notification", "locked": True, "target": "downtown"}),
+    })
     result = executor.run("navigate", {"destination": "downtown"})
     assert result["ok"] is True
     assert result["payload"]["status"] == "fallback_notification"
@@ -79,14 +102,14 @@ def test_navigate_maps_fallback_result(executor):
 
 
 def test_navigate_maps_failure_reason(executor):
-    executor._native = FakeNative(json.dumps({"ok": False, "reason": "Maps missing"}))
+    executor._native = FakeNative({"navigate": json.dumps({"ok": False, "reason": "Maps missing"})})
     result = executor.run("navigate", {"destination": "nowhere"})
     assert result["ok"] is False
     assert result["error"] == "Maps missing"
 
 
 def test_navigate_requires_a_string(executor):
-    executor._native = FakeNative(json.dumps({"ok": True}))
+    executor._native = FakeNative({"navigate": json.dumps({"ok": True})})
     assert executor.run("navigate", {})["ok"] is False
     assert executor.run("navigate", {"destination": "   "})["ok"] is False
     assert executor.run("navigate", {"destination": 7})["ok"] is False
@@ -94,5 +117,131 @@ def test_navigate_requires_a_string(executor):
 
 def test_navigate_without_native_errors(executor):
     result = executor.run("navigate", {"destination": "home"})
+    assert result["ok"] is False
+    assert "Android runtime" in result["error"]
+
+
+# -- open -----------------------------------------------------------------------
+
+def test_open_dispatches_and_maps_result(executor):
+    executor._native = FakeNative({
+        "open": json.dumps({"ok": True, "status": "fallback_notification", "locked": False, "target": "https://example.com"}),
+    })
+    result = executor.run("open", {"uri": "https://example.com"})
+    assert result["ok"] is True
+    assert result["payload"] == {
+        "status": "fallback_notification",
+        "locked": False,
+        "target": "https://example.com",
+    }
+    assert executor._native.calls == [("open", {"uri": "https://example.com"})]
+
+
+def test_open_requires_a_uri(executor):
+    executor._native = FakeNative({"open": json.dumps({"ok": True})})
+    assert executor.run("open", {})["ok"] is False
+    assert executor.run("open", {"uri": "  "})["ok"] is False
+    assert "uri is required" in executor.run("open", {})["error"]
+
+
+def test_open_maps_failed_reason(executor):
+    executor._native = FakeNative({
+        "open": json.dumps({"ok": False, "status": "failed", "locked": False, "target": "", "reason": "no handler"}),
+    })
+    result = executor.run("open", {"uri": "weird://x"})
+    assert result["ok"] is False
+    assert result["error"] == "no handler"
+
+
+# -- intent -----------------------------------------------------------------------
+
+def test_intent_passes_the_whole_spec_through(executor):
+    spec = {
+        "action": "android.intent.action.VIEW",
+        "data": "muse-e2e://x",
+        "type": "text/plain",
+        "flags": ["FLAG_ACTIVITY_NEW_TASK"],
+        "extras": {"n": {"t": "i", "v": 7}},
+    }
+    executor._native = FakeNative({
+        "intent": json.dumps({"ok": True, "status": "launched_direct", "locked": False, "target": "VIEW muse-e2e://x"}),
+    })
+    result = executor.run("intent", spec)
+    assert result["ok"] is True
+    assert result["payload"]["status"] == "launched_direct"
+    # The spec reaches Kotlin verbatim; Python adds nothing, strips nothing.
+    assert executor._native.calls == [("intent", spec)]
+
+
+def test_intent_requires_an_action(executor):
+    executor._native = FakeNative({"intent": json.dumps({"ok": True})})
+    result = executor.run("intent", {})
+    assert result["ok"] is False
+    assert "action" in result["error"]
+
+
+def test_intent_maps_parse_failure_reason(executor):
+    executor._native = FakeNative({
+        "intent": json.dumps({"ok": False, "status": "failed", "locked": False, "target": "", "reason": "invalid intent spec: unknown flag name: NOPE"}),
+    })
+    result = executor.run("intent", {"action": "a", "flags": ["NOPE"]})
+    assert result["ok"] is False
+    assert result["error"] == "invalid intent spec: unknown flag name: NOPE"
+
+
+# -- places ------------------------------------------------------------------------
+
+def test_places_list_passes_payload_through(executor):
+    executor._native = FakeNative({
+        "places_list": json.dumps({
+            "ok": True,
+            "payload": {"places": [{"name": "home", "query": "1600 Amphitheatre Pkwy"}, {"name": "work", "query": "1 Infinite Loop"}]},
+        }),
+    })
+    result = executor.run("places_list", {})
+    assert result["ok"] is True
+    assert result["payload"] == {"places": [
+        {"name": "home", "query": "1600 Amphitheatre Pkwy"},
+        {"name": "work", "query": "1 Infinite Loop"},
+    ]}
+    assert executor._native.calls == [("places_list", {})]
+
+
+def test_places_set_and_delete_round_trip(executor):
+    executor._native = FakeNative({
+        "places_set": json.dumps({"ok": True, "payload": {"name": "gym", "query": "1 Market St"}}),
+        "places_delete": json.dumps({"ok": True, "payload": {"name": "gym", "deleted": True}}),
+    })
+    assert executor.run("places_set", {"name": "gym", "query": "1 Market St"})["payload"] == {
+        "name": "gym", "query": "1 Market St",
+    }
+    assert executor.run("places_delete", {"name": "gym"})["payload"] == {"name": "gym", "deleted": True}
+
+
+def test_places_set_validates_inputs(executor):
+    assert executor.run("places_set", {"name": "", "query": "q"})["ok"] is False
+    assert executor.run("places_set", {"name": "gym", "query": " "})["ok"] is False
+    assert executor.run("places_set", {"name": "x" * 65, "query": "q"})["ok"] is False
+    assert executor.run("places_set", {"name": "gym", "query": "x" * 501})["ok"] is False
+    assert executor._native is None or executor._native.calls == []
+
+
+def test_places_delete_requires_a_name(executor):
+    result = executor.run("places_delete", {})
+    assert result["ok"] is False
+    assert "name is required" in result["error"]
+
+
+def test_places_maps_failure_reason(executor):
+    executor._native = FakeNative({
+        "places_set": json.dumps({"ok": False, "reason": "query is required"}),
+    })
+    result = executor.run("places_set", {"name": "gym", "query": "x"})
+    assert result["ok"] is False
+    assert result["error"] == "query is required"
+
+
+def test_places_without_native_errors(executor):
+    result = executor.run("places_list", {})
     assert result["ok"] is False
     assert "Android runtime" in result["error"]

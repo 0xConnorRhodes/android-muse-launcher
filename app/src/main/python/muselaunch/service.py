@@ -1,14 +1,15 @@
 """Android lifecycle adapter for the unmodified upstream cloud service.
 
 Adapted from muse-gadget-everywhere's androidtv.service (Apache-2.0),
-trimmed to this gadget's one-command scope: no events, scenes, automations,
+trimmed to this gadget's scope: no events, scenes, automations,
 MQTT or Home Assistant, the runtime's only job is to keep the session up
-and route navigate to the Kotlin bridge.
+and route the gadget's commands to the Kotlin bridge.
 
 main() replaces upstream's COMMAND_SPECS with this gadget's catalog
-(muselaunch.commands.catalog: navigate only) BEFORE the Service registers,
-so the register envelope Muse receives can never contain system.run,
-file.read, file.write or device.health.
+(muselaunch.commands.catalog: navigate, open, intent, places_list,
+places_set, places_delete) BEFORE the Service registers, so the register
+envelope Muse receives can never contain system.run, file.read, file.write
+or device.health.
 """
 
 from __future__ import annotations

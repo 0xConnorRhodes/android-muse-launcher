@@ -18,13 +18,19 @@ object GadgetState {
     /** Gadget identity name once known (MuseGadgetXXXXXX). */
     val bleName = MutableStateFlow<String?>(null)
 
-    /** The last navigate command and its result, for the status screen. */
+    /** The last launch command (navigate/open/intent) and its result,
+     *  for the status screen. Raw failure reasons render here. */
     val lastCommand = MutableStateFlow<LastCommand?>(null)
 
+    /** The current local places map, kept in sync by the places
+     *  commands and refreshed on resume. */
+    val places = MutableStateFlow<List<Places.Place>>(emptyList())
+
     data class LastCommand(
-        val destination: String,
-        val query: String,
-        val status: NavStatus,
+        val command: String,
+        val input: String,
+        val target: String,
+        val status: LaunchStatus,
         val locked: Boolean,
         val reason: String?,
         val atMs: Long,

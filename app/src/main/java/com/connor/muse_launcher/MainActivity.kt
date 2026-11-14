@@ -104,14 +104,29 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Debug/testing entry (explicit adb intent, same trust boundary as
-     *  the Muse command path): run one navigate command through the exact
-     *  production launch path, or sit on the code step with an in-memory
-     *  auth session and no network call. */
+     *  the Muse command path): run one gadget command through the exact
+     *  production dispatcher ([GadgetCommands], the same object the
+     *  Python bridge calls), or sit on the code step with an in-memory
+     *  auth session and no network call.
+     *
+     *  debug_navigate is the v6 shorthand for the navigate command;
+     *  debug_command + debug_params JSON covers every command. */
     private fun handleLaunchIntent(intent: Intent?) {
         val destination = intent?.getStringExtra("debug_navigate")
         if (destination != null) {
             lifecycleScope.launch(Dispatchers.IO) {
-                NavLauncher.navigate(this@MainActivity, destination)
+                GadgetCommands.invoke(
+                    this@MainActivity,
+                    "navigate",
+                    org.json.JSONObject().put("destination", destination).toString(),
+                )
+            }
+        }
+        val command = intent?.getStringExtra("debug_command")
+        if (command != null) {
+            val params = intent.getStringExtra("debug_params") ?: "{}"
+            lifecycleScope.launch(Dispatchers.IO) {
+                GadgetCommands.invoke(this@MainActivity, command, params)
             }
         }
         if (intent?.getBooleanExtra("debug_sign_in_code", false) == true) {
@@ -134,6 +149,9 @@ class MainActivity : ComponentActivity() {
         gadgetPaired = PairController.isPaired(this)
         refreshPairingFacts()
         grants = readGrants()
+        lifecycleScope.launch(Dispatchers.IO) {
+            GadgetState.places.value = PlacesStore.get(this@MainActivity).list()
+        }
         if (signIn.step != "contact") reconcileSignIn()
     }
 
@@ -279,13 +297,16 @@ class MainActivity : ComponentActivity() {
                     Text("Last command", style = MaterialTheme.typography.titleMedium)
                     val cmd = lastCommand
                     if (cmd == null) {
-                        Text("None yet. Muse invokes navigate on this gadget.", style = MaterialTheme.typography.bodySmall)
+                        Text("None yet. Muse invokes navigate, open or intent on this gadget.", style = MaterialTheme.typography.bodySmall)
                     } else {
-                        Text("Destination: ${cmd.destination}")
-                        Text("Maps query: ${cmd.query}")
+                        Text("Command: ${cmd.command}")
+                        if (cmd.input != cmd.target && cmd.input.isNotBlank()) {
+                            Text("Input: ${cmd.input}")
+                        }
+                        Text("Target: ${cmd.target}")
                         Text(
                             "Result: ${cmd.status.name.lowercase()}${if (cmd.reason != null) " (${cmd.reason})" else ""}" +
-                                ", locked=${cmd.locked}"
+                                ", locked=${cmd.locked}",
                         )
                         Text(
                             DateFormat.getDateTimeInstance().format(Date(cmd.atMs)),
@@ -295,8 +316,28 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            Card {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Places", style = MaterialTheme.typography.titleMedium)
+                    val places by GadgetState.places.collectAsState()
+                    if (places.isEmpty()) {
+                        Text("No saved places.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        for (p in places) {
+                            Text("${p.name} → ${p.query}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text(
+                        "navigate resolves bare names against this map; Muse resolves " +
+                            "your own places first and passes addresses through.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
             Text(
-                "One command only: navigate. No shell, file or generic commands are exposed to Muse.",
+                "Commands: navigate, open, intent, places_list, places_set, places_delete. " +
+                    "No shell, file or generic commands are exposed to Muse.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

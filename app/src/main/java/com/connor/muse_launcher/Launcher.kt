@@ -1,0 +1,372 @@
+package com.connor.muse_launcher
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The three launch commands (navigate, open, intent), split so decision
+ * logic stays free of Android calls (host JVM unit tests drive every
+ * path) and only [Launcher] touches android.*.
+ *
+ * Flow per the proven launch path: build the intent; try a direct
+ * startActivity under the draw-over-other-apps exemption first; on any
+ * failure (or without the grant) post the one-tap fallback notification
+ * with a full-screen intent through [LaunchProxyActivity]. A locked phone
+ * is not a blocker: launch anyway and report locked=true. Raw failure
+ * reasons stay visible: they return as the failed result's reason AND
+ * render in the Last command card.
+ */
+object NavCommand {
+    /** Maps package the navigation URI is pointed at. */
+    const val MAPS_PACKAGE = "com.google.android.apps.maps"
+
+    /** URI scheme prefix Google Maps handles for turn-by-turn navigation,
+     *  same form the retired launcher app shipped. */
+    const val NAV_URI_PREFIX = "google.navigation:q="
+
+    /** Reject absurd inputs before they reach Kotlin from Python. */
+    const val MAX_DESTINATION_LEN = 300
+
+    /** Max length for an open command's URI. */
+    const val MAX_URI_LEN = 2048
+
+    /** Resolve a navigate destination: Muse may have already resolved the
+     *  name against your own places store (caller-side, server-side)
+     *  and sent the address; a bare name that matches this launcher's own
+     *  places map resolves here; anything else passes through unchanged
+     *  as the Maps query. */
+    fun resolveQuery(destination: String, places: Places): String =
+        places.resolve(destination) ?: destination
+
+    /** The intent data URI for a resolved query, percent-encoded the way
+     *  Maps expects (java.net.URLEncoder is form encoding, so '+' must be
+     *  rewritten; Maps reads %20 as a space, + as a literal plus). */
+    fun navUri(query: String): String =
+        NAV_URI_PREFIX + java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20")
+
+    /** Short human summary for the UI and the fallback notification. */
+    fun summary(destination: String, places: Places): String =
+        "Navigate to ${resolveQuery(destination, places)}"
+
+    /** The navigate command as a full intent spec (data + pinned Maps
+     *  package), so every launch command, navigate included, shares one
+     *  fallback representation: an IntentSpec JSON. */
+    fun specFor(destination: String, places: Places): IntentSpec = IntentSpec(
+        action = Intent.ACTION_VIEW,
+        data = navUri(resolveQuery(destination, places)),
+        pkg = MAPS_PACKAGE,
+    )
+
+    /** Input validation shared by the Kotlin bridge and its tests. */
+    fun validate(destination: String?): String? = when {
+        destination == null || destination.isBlank() -> "destination is required"
+        destination.length > MAX_DESTINATION_LEN -> "destination is too long"
+        else -> null
+    }
+}
+
+/** Validate an open command's URI. */
+fun validateOpenUri(uri: String?): String? = when {
+    uri == null || uri.isBlank() -> "uri is required"
+    uri.length > NavCommand.MAX_URI_LEN -> "uri is too long"
+    !uri.contains(':') -> "uri needs a scheme (e.g. https://…)"
+    else -> null
+}
+
+/** Result status strings returned on the gadget session. */
+enum class LaunchStatus { LAUNCHED_DIRECT, FALLBACK_NOTIFICATION, FAILED }
+
+/** One launch invocation's outcome, JSON-shape the Python executor
+ *  forwards as the command result (Kotlin object passed into Python,
+ *  JSON string in and out, like muse-gadget-everywhere's DeviceBridge).
+ *  [target] is the resolved Maps query for navigate, the URI for open,
+ *  and the spec summary for intent. */
+data class LaunchResult(
+    val ok: Boolean,
+    val status: LaunchStatus,
+    val locked: Boolean,
+    val target: String,
+    val reason: String? = null,
+) {
+    fun toJson(): String {
+        val o = org.json.JSONObject()
+        o.put("ok", ok)
+        o.put("status", status.name.lowercase())
+        o.put("locked", locked)
+        o.put("target", target)
+        if (reason != null) o.put("reason", reason)
+        return o.toString()
+    }
+
+    companion object {
+        /** Parse a [LaunchResult] JSON produced by [toJson]. Only trusted
+         *  for shapes this app writes; unknown status strings map to FAILED. */
+        fun fromJson(json: String): LaunchResult {
+            val o = org.json.JSONObject(json)
+            val status = runCatching {
+                LaunchStatus.valueOf(o.getString("status").uppercase())
+            }.getOrDefault(LaunchStatus.FAILED)
+            return LaunchResult(
+                ok = o.optBoolean("ok", false),
+                status = status,
+                locked = o.optBoolean("locked", false),
+                target = o.optString("target", ""),
+                reason = if (o.has("reason") && !o.isNull("reason")) o.getString("reason") else null,
+            )
+        }
+    }
+}
+
+/**
+ * Pure decision logic for one launch: fed facts (overlay grant, whether
+ * the direct start threw, whether the input was valid), picks the result.
+ */
+object LaunchPlanner {
+    enum class Step { DIRECT, FALLBACK, DONE_MARKER }
+
+    /** First step: direct when the draw-over-other-apps exemption is held,
+     *  otherwise straight to the notification fallback. */
+    fun firstStep(canDrawOverlays: Boolean): Step =
+        if (canDrawOverlays) Step.DIRECT else Step.FALLBACK
+
+    /** After a direct attempt: success ends the flow; any failure goes to
+     *  the fallback notification (never a second direct attempt). */
+    fun afterDirect(directSucceeded: Boolean): Step =
+        if (directSucceeded) Step.DONE_MARKER else Step.FALLBACK
+
+    /** Map the completed flow to a [LaunchResult]. */
+    fun result(target: String, step: Step, locked: Boolean, failure: String?): LaunchResult =
+        when {
+            step == Step.DONE_MARKER -> LaunchResult(true, LaunchStatus.LAUNCHED_DIRECT, locked, target)
+            failure != null -> LaunchResult(false, LaunchStatus.FAILED, locked, target, failure)
+            else -> LaunchResult(true, LaunchStatus.FALLBACK_NOTIFICATION, locked, target)
+        }
+}
+
+/**
+ * The Android-side launch path, shared by all three launch commands
+ * through the Python command bridge ([GadgetBridge]) and the debug
+ * intent. Carries out one command: build, launch, report.
+ */
+object Launcher {
+    private const val TAG = "Launcher"
+
+    /** navigate: resolve the destination, then launch the proven
+     *  google.navigation intent. */
+    fun navigate(context: Context, destination: String): LaunchResult {
+        val places = PlacesStore.get(context)
+        val invalid = NavCommand.validate(destination)
+        val query = NavCommand.resolveQuery(destination, places)
+        if (invalid != null) {
+            return record(context, "navigate", destination, LaunchPlanner.result(query, LaunchPlanner.Step.FALLBACK, locked(context), invalid))
+        }
+        // target is the resolved query, the v6 contract (the UI and Muse
+        // see the address Maps will be asked for, not the raw name).
+        val result = launch(context, "navigate", query, NavCommand.specFor(destination, places), NavCommand.summary(destination, places))
+        return record(context, "navigate", destination, result)
+    }
+
+    /** open: a plain ACTION_VIEW on any URI, no package pinned, Android's
+     *  resolver picks the handler. */
+    fun open(context: Context, uri: String): LaunchResult {
+        val invalid = validateOpenUri(uri)
+        if (invalid != null) {
+            return record(context, "open", uri, LaunchPlanner.result(uri, LaunchPlanner.Step.FALLBACK, locked(context), invalid))
+        }
+        val spec = IntentSpec(action = Intent.ACTION_VIEW, data = uri)
+        val result = launch(context, "open", uri, spec, uri)
+        return record(context, "open", uri, result)
+    }
+
+    /** intent: the full arbitrary spec. Structural parse failures return
+     *  FAILED with the raw reason (never a half-built launch). */
+    fun intent(context: Context, params: JSONObject): LaunchResult {
+        val spec = try {
+            IntentSpec.parse(params)
+        } catch (e: Exception) {
+            val reason = "invalid intent spec: ${e.message ?: e.javaClass.simpleName}"
+            return record(context, "intent", "", LaunchPlanner.result("", LaunchPlanner.Step.FALLBACK, locked(context), reason))
+        }
+        val built = try {
+            spec.buildIntent()
+        } catch (e: Exception) {
+            val reason = "cannot build intent: ${e.message ?: e.javaClass.simpleName}"
+            return record(context, "intent", spec.summary(), LaunchPlanner.result(spec.summary(), LaunchPlanner.Step.FALLBACK, locked(context), reason))
+        }
+        val result = launchBuilt(context, "intent", spec.summary(), built, spec)
+        return record(context, "intent", spec.summary(), result)
+    }
+
+    /** Build the intent from the spec, then run the shared flow. [target]
+     *  is what the result and the UI report: the resolved Maps query for
+     *  navigate, the URI for open. */
+    private fun launch(context: Context, command: String, target: String, spec: IntentSpec, summary: String): LaunchResult {
+        val built = try {
+            spec.buildIntent()
+        } catch (e: Exception) {
+            return LaunchPlanner.result(target, LaunchPlanner.Step.FALLBACK, locked(context), "cannot build intent: ${e.message}")
+        }
+        return launchBuilt(context, command, summary, built, spec, fallbackTarget = target)
+    }
+
+    /**
+     * The proven launch sequence from the retired launcher app: direct
+     * startActivity under the SYSTEM_ALERT_WINDOW exemption first; on any
+     * failure or without the grant, the high-importance full-screen-intent
+     * notification whose tap (or auto-launch) opens the same intent through
+     * LaunchProxyActivity. A gadget foreground service alone is NOT a
+     * background-activity-launch exemption on Android 10+, which is why the
+     * overlay grant and the fallback are design requirements, not options.
+     * A locked phone is not a blocker: launch anyway, report locked=true.
+     */
+    private fun launchBuilt(
+        context: Context,
+        command: String,
+        summary: String,
+        built: Intent,
+        spec: IntentSpec,
+        fallbackTarget: String = summary,
+    ): LaunchResult {
+        val isLocked = locked(context)
+        var directOk = false
+        var step = LaunchPlanner.firstStep(Settings.canDrawOverlays(context))
+        if (step == LaunchPlanner.Step.DIRECT) {
+            directOk = try {
+                context.startActivity(built)
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "$command direct launch failed, falling back: ${e.message}")
+                false
+            }
+            step = LaunchPlanner.afterDirect(directOk)
+        }
+        if (directOk) return LaunchPlanner.result(fallbackTarget, step, isLocked, null)
+
+        // Fallback: the notification is the launch path. Post it even when
+        // the phone is locked (the full-screen intent wakes the screen), 
+        // locked is reported, not enforced. The notification carries the
+        // full intent spec; LaunchProxyActivity rebuilds and starts it.
+        val posted = Notifier.postLaunchFallback(context, summary, specToJson(spec), fallbackTitle(command))
+        return if (posted) {
+            LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FALLBACK, isLocked, null)
+        } else {
+            LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FALLBACK, isLocked, "could not post the fallback notification")
+        }
+    }
+
+    private fun fallbackTitle(command: String): String = when (command) {
+        "navigate" -> "Tap to navigate"
+        else -> "Tap to open"
+    }
+
+    private fun specToJson(spec: IntentSpec): String {
+        val o = JSONObject()
+        o.put("action", spec.action)
+        spec.data?.let { o.put("data", it) }
+        spec.pkg?.let { o.put("package", it) }
+        spec.component?.let { o.put("component", it) }
+        spec.type?.let { o.put("type", it) }
+        if (spec.categories.isNotEmpty()) o.put("categories", org.json.JSONArray(spec.categories))
+        if (spec.flags.isNotEmpty()) o.put("flags", org.json.JSONArray(spec.flags))
+        if (spec.extras.isNotEmpty()) {
+            val e = JSONObject()
+            for ((key, tv) in spec.extras) {
+                val (t, v) = tv
+                val wrapped = JSONObject().put("t", t)
+                when (v) {
+                    is List<*> -> wrapped.put("v", org.json.JSONArray(v))
+                    else -> wrapped.put("v", v)
+                }
+                e.put(key, wrapped)
+            }
+            o.put("extras", e)
+        }
+        return o.toString()
+    }
+
+    private fun locked(context: Context): Boolean =
+        context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    private fun record(context: Context, command: String, rawInput: String, result: LaunchResult): LaunchResult {
+        GadgetState.lastCommand.value = GadgetState.LastCommand(
+            command = command,
+            input = rawInput,
+            target = result.target,
+            status = result.status,
+            locked = result.locked,
+            reason = result.reason,
+            atMs = System.currentTimeMillis(),
+        )
+        Log.i(TAG, "$command -> ${result.status} locked=${result.locked}")
+        return result
+    }
+}
+
+/**
+ * The single dispatcher for gadget commands, used by the Python bridge
+ * ([GadgetBridge]) and the debug intent alike, one code path, one trust
+ * boundary. Returns the result JSON string (never throws).
+ */
+object GadgetCommands {
+    private const val TAG = "GadgetCommands"
+
+    private val LAUNCH = setOf("navigate", "open", "intent")
+    private val PLACES = setOf("places_list", "places_set", "places_delete")
+
+    fun invoke(app: Context, command: String, paramsJson: String): String = try {
+        val params = JSONObject(paramsJson.ifBlank { "{}" })
+        val result = when (command) {
+            in LAUNCH -> launchResult(app, command, params)
+            in PLACES -> placesResult(app, command, params)
+            else -> errJson("unsupported command: $command (this gadget exposes navigate, open, intent, places_list, places_set, places_delete)")
+        }
+        // The full result JSON (contract + raw reason) lands in logcat so
+        // gadget debugging and the e2e scenarios can see exactly what Muse
+        // got back. No secrets ever pass through here.
+        Log.i(TAG, "$command -> $result")
+        result
+    } catch (e: Exception) {
+        Log.w(TAG, "$command dispatch failed: ${e.message}")
+        errJson("$command failed: ${e.message ?: e.javaClass.simpleName}").also { Log.i(TAG, "$command -> $it") }
+    }
+
+    private fun launchResult(app: Context, command: String, params: JSONObject): String = when (command) {
+        "navigate" -> Launcher.navigate(app, params.optString("destination", "")).toJson()
+        "open" -> Launcher.open(app, params.optString("uri", "")).toJson()
+        else -> Launcher.intent(app, params).toJson()
+    }
+
+    /** Places results carry {"ok":true,"payload":{…}} or
+     *  {"ok":false,"reason":"…"} (the executor forwards the payload as-is). */
+    private fun placesResult(app: Context, command: String, params: JSONObject): String = try {
+        val places = PlacesStore.get(app)
+        val payload: JSONObject = when (command) {
+            "places_list" -> JSONObject().put(
+                "places",
+                JSONArray().apply {
+                    for (p in places.list()) put(JSONObject().put("name", p.name).put("query", p.query))
+                },
+            )            "places_set" -> {
+                val p = places.set(params.optString("name", ""), params.optString("query", ""))
+                JSONObject().put("name", p.name).put("query", p.query)
+            }
+            else -> {
+                val name = params.optString("name", "")
+                JSONObject().put("name", name).put("deleted", places.delete(name))
+            }
+        }
+        GadgetState.places.value = places.list()
+        JSONObject().put("ok", true).put("payload", payload).toString()
+    } catch (e: IllegalArgumentException) {
+        errJson(e.message ?: "invalid places arguments")
+    }
+
+    private fun errJson(reason: String): String =
+        JSONObject().put("ok", false).put("reason", reason).toString()
+}

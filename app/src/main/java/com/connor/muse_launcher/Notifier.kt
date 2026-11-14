@@ -15,8 +15,8 @@ object Notifier {
     const val CHANNEL_SESSION = "session"
     const val CHANNEL_NAV = "navigation"
     const val SESSION_NOTIFICATION_ID = 1
-    const val EXTRA_NAV_URI = "nav_uri"
-    const val EXTRA_NAV_SUMMARY = "nav_summary"
+    const val EXTRA_LAUNCH_SPEC = "launch_spec"
+    const val EXTRA_LAUNCH_SUMMARY = "launch_summary"
 
     fun ensureChannels(ctx: Context) {
         val manager = ctx.getSystemService(NotificationManager::class.java)
@@ -67,18 +67,22 @@ object Notifier {
     }
 
     /**
-     * The one tap fallback for navigation: a high-importance notification
-     * with a full-screen intent, both pointing at LaunchProxyActivity,
-     * which starts the Maps intent from a foreground context. The tap is a
+     * The one tap fallback for every launch command (navigate, open,
+     * intent): a high-importance notification with a full-screen intent,
+     * both pointing at LaunchProxyActivity, which rebuilds the intent from
+     * [specJson] and starts it from a foreground context. The tap is a
      * user gesture, so the background-launch restriction does not apply.
+     * This is the shade-proven variant from the v6 e2e runs: the heads-up
+     * presentation is transient and invisible to automation, but the
+     * notification persists in the shade, so the tap path is reliable.
      * Returns false when notifications cannot be posted at all.
      */
-    fun postNavFallback(ctx: Context, summary: String, navUri: String): Boolean {
+    fun postLaunchFallback(ctx: Context, summary: String, specJson: String, tapLabel: String): Boolean {
         ensureChannels(ctx)
         val proxy = Intent(ctx, LaunchProxyActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_NAV_URI, navUri)
-            putExtra(EXTRA_NAV_SUMMARY, summary)
+            putExtra(EXTRA_LAUNCH_SPEC, specJson)
+            putExtra(EXTRA_LAUNCH_SUMMARY, summary)
         }
         val pending = PendingIntent.getActivity(
             ctx, summary.hashCode(), proxy,
@@ -86,7 +90,7 @@ object Notifier {
         )
         val notification = NotificationCompat.Builder(ctx, CHANNEL_NAV)
             .setSmallIcon(android.R.drawable.ic_dialog_map)
-            .setContentTitle("Tap to navigate")
+            .setContentTitle(tapLabel)
             .setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
             .setPriority(NotificationCompat.PRIORITY_MAX)

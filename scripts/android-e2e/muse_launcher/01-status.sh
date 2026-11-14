@@ -84,7 +84,7 @@ e2e_screenshot 02-service-running-unpaired
 # --------------------------------------------------- bottom of the screen
 # One scroll to the footer puts the sign-in and Last command cards in view.
 # e2e_scroll_to_text matches the node's full text, not a substring.
-e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse."
+e2e_scroll_to_text "Commands: navigate, open, intent, places_list, places_set, places_delete. No shell, file or generic commands are exposed to Muse."
 # First launch boots Chaquopy to persist the baked token. Nothing is typed.
 e2e_wait_text "SDK token configured" 120
 e2e_wait_text "None yet" 15
@@ -141,7 +141,7 @@ adb_e shell am start -n "$PKG/.MainActivity" -e debug_navigate home
 # screen. Off-screen Compose text is absent from the dump, and a swipe
 # that starts on the heads-up pulls the shade down instead.
 sleep 8
-e2e_scroll_to_text "One command only: navigate. No shell, file or generic commands are exposed to Muse."
+e2e_scroll_to_text "Commands: navigate, open, intent, places_list, places_set, places_delete. No shell, file or generic commands are exposed to Muse."
 e2e_wait_text "1600 Amphitheatre Pkwy" 20
 e2e_wait_text "fallback_notification" 20
 e2e_screenshot 06-navigate-fallback
