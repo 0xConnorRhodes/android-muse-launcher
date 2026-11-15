@@ -1,5 +1,39 @@
 # Changelog
 
+## v8, fallback results carry the reason; service debug seam
+
+<2026-11-15 Sat>
+
+Two changes from the 2026-11-14 clock delivery failure (the gadget said
+`fallback_notification`, Connor tapped it, nothing happened, the phone was
+still on a clock build without the command activity, and nothing on the
+phone said so).
+
+Fallback results say why now. LaunchPlanner grew a FAILED step (validation
+errors keep their old shape) and the shade path carries the raw reason: the
+direct start's exception (`ActivityNotFoundException: …` for a missing
+target component, `SecurityException` for an unexported one) or "no
+draw-over-apps grant; not attempting a direct start". The Python executor
+forwards `reason` on `ok:true` fallback payloads, so the agent sees the cause
+in the gadget result instead of pulling a bugreport. A fallback that can't
+even post the notification stays `failed` with both causes joined.
+
+The gadget service can dispatch debug commands. `am start-foreground-service
+-n <pkg>/.GadgetService --es debug_command intent --es debug_params '<json>'`
+runs the same GadgetCommands.invoke the Muse session drives, but from the
+service with no activity of this app in front, which is exactly the real
+delivery posture. The MainActivity debug intent stays for UI-level checks;
+scenarios asserting background activity starts must use the service seam.
+
+New e2e muse_launcher/clock-intent-delivery.sh proves the clock end to end
+under real conditions: clock force-stopped, launcher service firing, overlay
+granted (launched_direct with screen off and screen on, timer created and
+counting via Room pull), overlay revoked (fallback_notification posted →
+shade tap executes the command with its extras intact), and a
+nonexistent-component leg asserting the ActivityNotFoundException reason
+surfaces. Regressions: 03-commands' fallback taps now also pass with the
+reason present; Kotlin 54 + pytest 54 green.
+
 ## v7, the retired Launcher's full capability set, as typed gadget commands
 
 <2026-11-13 Fri>
