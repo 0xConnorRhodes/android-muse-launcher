@@ -33,6 +33,11 @@ class GadgetService : Service() {
         private const val TAG = "GadgetService"
         private const val CHANNEL = "session"
         private const val NOTIFICATION_ID = Notifier.SESSION_NOTIFICATION_ID
+
+        /** e2e debug seam extras (see [handleDebugCommand]). */
+        const val DEBUG_COMMAND = "debug_command"
+        const val DEBUG_PARAMS = "debug_params"
+
         private var instance = WeakReference<GadgetService>(null)
         @Volatile private var runner: Thread? = null
         @Volatile var lastState = "stopped"
@@ -101,6 +106,7 @@ class GadgetService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (destroyed) return START_NOT_STICKY
+        handleDebugCommand(intent)
         if (bridge == null) {
             setState("stopping")
             Handler(Looper.getMainLooper()).postDelayed({
@@ -122,6 +128,27 @@ class GadgetService : Service() {
             stopSelf(startId)
         }
         return START_STICKY
+    }
+
+    /**
+     * Debug seam for e2e: `am start-foreground-service -n <pkg>/.GadgetService
+     * --es debug_command <cmd> --es debug_params '<json>'` dispatches through
+     * the SAME [GadgetCommands.invoke] the Muse session drives (one trust
+     * boundary), but from the service with no activity of this app in front
+     *, which is exactly how the gadget session runs it. The MainActivity
+     * debug intent runs the same dispatcher while an activity is up, which
+     * is NOT a background start; scenarios asserting the direct-launch path
+     * (the overlay exemption under real background conditions) must fire
+     * through the service instead. The result JSON (contract + raw reason)
+     * lands in logcat under this tag.
+     */
+    private fun handleDebugCommand(intent: Intent?) {
+        val command = intent?.getStringExtra(DEBUG_COMMAND) ?: return
+        val params = intent.getStringExtra(DEBUG_PARAMS) ?: "{}"
+        Thread({
+            val result = GadgetCommands.invoke(this, command, params)
+            Log.i(TAG, "debug command dispatched: $result")
+        }, "gadget-debug").start()
     }
 
     private fun runLoop(startId: Int) {

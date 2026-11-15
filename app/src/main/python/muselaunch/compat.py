@@ -44,7 +44,10 @@ check_upstream_commands()
 # human-readable key: query for navigate, target for open/intent.
 _LAUNCH_COMMANDS = {"navigate": "navigate", "open": "open", "intent": "intent"}
 _PLACES_COMMANDS = {"places_list": "placesList", "places_set": "placesSet", "places_delete": "placesDelete"}
-_RESULT_KEYS = ("status", "locked", "query", "target")
+# reason rides on fallback_notification results too (why the direct start
+# was skipped or refused, the 2026-11-14 Clock diagnosis would have been
+# one gadget result instead of an adb bugreport).
+_RESULT_KEYS = ("status", "locked", "query", "target", "reason")
 
 # Bounds mirrored by the Kotlin side; checked here so malformed calls
 # stop at validation with a plain error.

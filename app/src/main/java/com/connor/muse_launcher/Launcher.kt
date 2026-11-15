@@ -128,7 +128,7 @@ data class LaunchResult(
  * the direct start threw, whether the input was valid), picks the result.
  */
 object LaunchPlanner {
-    enum class Step { DIRECT, FALLBACK, DONE_MARKER }
+    enum class Step { DIRECT, FALLBACK, FAILED, DONE_MARKER }
 
     /** First step: direct when the draw-over-other-apps exemption is held,
      *  otherwise straight to the notification fallback. */
@@ -140,12 +140,19 @@ object LaunchPlanner {
     fun afterDirect(directSucceeded: Boolean): Step =
         if (directSucceeded) Step.DONE_MARKER else Step.FALLBACK
 
-    /** Map the completed flow to a [LaunchResult]. */
+    /** Map the completed flow to a [LaunchResult]. A FALLBACK result carries
+     *  [failure] (the raw direct-start refusal) so the caller can see WHY the
+     *  launch went to the shade, the 2026-11-14 Clock incident shipped as a
+     *  bare `fallback_notification` and the ActivityNotFoundException (the
+     *  target build predated the command activity) was invisible until the
+     *  logcat was pulled by hand. */
     fun result(target: String, step: Step, locked: Boolean, failure: String?): LaunchResult =
-        when {
-            step == Step.DONE_MARKER -> LaunchResult(true, LaunchStatus.LAUNCHED_DIRECT, locked, target)
-            failure != null -> LaunchResult(false, LaunchStatus.FAILED, locked, target, failure)
-            else -> LaunchResult(true, LaunchStatus.FALLBACK_NOTIFICATION, locked, target)
+        when (step) {
+            Step.DONE_MARKER -> LaunchResult(true, LaunchStatus.LAUNCHED_DIRECT, locked, target)
+            // The shade path is a delivery: the raw reason (no overlay grant,
+            // or the direct start's exception) rides along for the caller.
+            Step.FALLBACK -> LaunchResult(true, LaunchStatus.FALLBACK_NOTIFICATION, locked, target, failure)
+            else -> LaunchResult(false, LaunchStatus.FAILED, locked, target, failure)
         }
 }
 
@@ -164,7 +171,7 @@ object Launcher {
         val invalid = NavCommand.validate(destination)
         val query = NavCommand.resolveQuery(destination, places)
         if (invalid != null) {
-            return record(context, "navigate", destination, LaunchPlanner.result(query, LaunchPlanner.Step.FALLBACK, locked(context), invalid))
+            return record(context, "navigate", destination, LaunchPlanner.result(query, LaunchPlanner.Step.FAILED, locked(context), invalid))
         }
         // target is the resolved query, the v6 contract (the UI and Muse
         // see the address Maps will be asked for, not the raw name).
@@ -177,7 +184,7 @@ object Launcher {
     fun open(context: Context, uri: String): LaunchResult {
         val invalid = validateOpenUri(uri)
         if (invalid != null) {
-            return record(context, "open", uri, LaunchPlanner.result(uri, LaunchPlanner.Step.FALLBACK, locked(context), invalid))
+            return record(context, "open", uri, LaunchPlanner.result(uri, LaunchPlanner.Step.FAILED, locked(context), invalid))
         }
         val spec = IntentSpec(action = Intent.ACTION_VIEW, data = uri)
         val result = launch(context, "open", uri, spec, uri)
@@ -191,13 +198,13 @@ object Launcher {
             IntentSpec.parse(params)
         } catch (e: Exception) {
             val reason = "invalid intent spec: ${e.message ?: e.javaClass.simpleName}"
-            return record(context, "intent", "", LaunchPlanner.result("", LaunchPlanner.Step.FALLBACK, locked(context), reason))
+            return record(context, "intent", "", LaunchPlanner.result("", LaunchPlanner.Step.FAILED, locked(context), reason))
         }
         val built = try {
             spec.buildIntent()
         } catch (e: Exception) {
             val reason = "cannot build intent: ${e.message ?: e.javaClass.simpleName}"
-            return record(context, "intent", spec.summary(), LaunchPlanner.result(spec.summary(), LaunchPlanner.Step.FALLBACK, locked(context), reason))
+            return record(context, "intent", spec.summary(), LaunchPlanner.result(spec.summary(), LaunchPlanner.Step.FAILED, locked(context), reason))
         }
         val result = launchBuilt(context, "intent", spec.summary(), built, spec)
         return record(context, "intent", spec.summary(), result)
@@ -210,7 +217,7 @@ object Launcher {
         val built = try {
             spec.buildIntent()
         } catch (e: Exception) {
-            return LaunchPlanner.result(target, LaunchPlanner.Step.FALLBACK, locked(context), "cannot build intent: ${e.message}")
+            return LaunchPlanner.result(target, LaunchPlanner.Step.FAILED, locked(context), "cannot build intent: ${e.message}")
         }
         return launchBuilt(context, command, summary, built, spec, fallbackTarget = target)
     }
@@ -235,13 +242,15 @@ object Launcher {
     ): LaunchResult {
         val isLocked = locked(context)
         var directOk = false
+        var directError: String? = null
         var step = LaunchPlanner.firstStep(Settings.canDrawOverlays(context))
         if (step == LaunchPlanner.Step.DIRECT) {
             directOk = try {
                 context.startActivity(built)
                 true
             } catch (e: Exception) {
-                Log.w(TAG, "$command direct launch failed, falling back: ${e.message}")
+                directError = "${e.javaClass.simpleName}: ${e.message ?: "no message"}"
+                Log.w(TAG, "$command direct launch failed, falling back: $directError")
                 false
             }
             step = LaunchPlanner.afterDirect(directOk)
@@ -252,11 +261,19 @@ object Launcher {
         // the phone is locked (the full-screen intent wakes the screen), 
         // locked is reported, not enforced. The notification carries the
         // full intent spec; LaunchProxyActivity rebuilds and starts it.
+        // The result carries WHY the direct start was skipped or refused
+        // (no overlay grant / the raw Android exception), so a shade-only
+        // delivery is never a mystery again.
+        val reason = directError
+            ?: "no draw-over-apps grant; not attempting a direct start"
         val posted = Notifier.postLaunchFallback(context, summary, specToJson(spec), fallbackTitle(command))
         return if (posted) {
-            LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FALLBACK, isLocked, null)
+            LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FALLBACK, isLocked, reason)
         } else {
-            LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FALLBACK, isLocked, "could not post the fallback notification")
+            LaunchPlanner.result(
+                fallbackTarget, LaunchPlanner.Step.FAILED, isLocked,
+                "$reason; could not post the fallback notification",
+            )
         }
     }
 

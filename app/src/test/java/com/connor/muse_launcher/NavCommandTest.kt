@@ -121,7 +121,18 @@ class LaunchPlannerTest {
         assertTrue(fallback.locked)
         assertNull(fallback.reason)
 
-        val failed = LaunchPlanner.result("home", LaunchPlanner.Step.FALLBACK, locked = false, failure = "Maps missing")
+        // The 2026-11-14 Clock incident: a shade-only delivery must say WHY
+        // the direct start was skipped or refused, or the reason (a missing
+        // component, a refused background start) stays invisible.
+        val explained = LaunchPlanner.result(
+            "timer", LaunchPlanner.Step.FALLBACK, locked = false,
+            failure = "ActivityNotFoundException: target activity missing",
+        )
+        assertTrue(explained.ok)
+        assertEquals(LaunchStatus.FALLBACK_NOTIFICATION, explained.status)
+        assertEquals("ActivityNotFoundException: target activity missing", explained.reason)
+
+        val failed = LaunchPlanner.result("home", LaunchPlanner.Step.FAILED, locked = false, failure = "Maps missing")
         assertFalse(failed.ok)
         assertEquals(LaunchStatus.FAILED, failed.status)
         assertEquals("Maps missing", failed.reason)

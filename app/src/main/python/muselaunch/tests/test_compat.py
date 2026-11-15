@@ -101,6 +101,25 @@ def test_navigate_maps_fallback_result(executor):
     assert result["payload"]["locked"] is True
 
 
+def test_fallback_reason_rides_the_payload(executor):
+    # The shade path is a delivery, not a silence: the raw reason the direct
+    # start was skipped or refused must reach the caller (the 2026-11-14
+    # Clock diagnosis shipped as a bare fallback_notification).
+    executor._native = FakeNative({
+        "intent": json.dumps({
+            "ok": True, "status": "fallback_notification", "locked": False,
+            "target": "timer", "reason": "ActivityNotFoundException: no RemoteCommandActivity",
+        }),
+    })
+    result = executor.run("intent", {
+        "action": "com.bnyro.clock.remote.COMMAND",
+        "component": "com.bnyro.clock/.remote.RemoteCommandActivity",
+    })
+    assert result["ok"] is True
+    assert result["payload"]["status"] == "fallback_notification"
+    assert result["payload"]["reason"] == "ActivityNotFoundException: no RemoteCommandActivity"
+
+
 def test_navigate_maps_failure_reason(executor):
     executor._native = FakeNative({"navigate": json.dumps({"ok": False, "reason": "Maps missing"})})
     result = executor.run("navigate", {"destination": "nowhere"})
