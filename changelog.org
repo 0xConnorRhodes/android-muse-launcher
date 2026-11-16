@@ -1,5 +1,36 @@
 # Changelog
 
+## v9, receiver-aware intent routing (broadcast delivery); QUERY_ALL_PACKAGES
+
+<2026-11-16 Sun>
+
+Clock commands must never open the Clock app (Connor's rule after the
+2026-11-16 retest: every command surfaced Clock's translucent activity).
+Receiver-targeted intent specs now BROADCAST instead of startActivity:
+launchBuilt resolves the component via PackageManager and receiver hits
+send the broadcast directly, no overlay grant involved, no fallback
+notification (broadcasts can't fall back), result `launched_direct` the
+moment the broadcast is sent. Activity-targeted specs (navigate, open,
+Music Player) keep the exact v8 flow. A component resolving to neither
+receiver nor activity still falls back with the raw
+ActivityNotFoundException (the 2026-11-14 diagnosis path). Step.BROADCAST
+joins the planner; Python executor unchanged (reason already rides on
+ok-results).
+
+QUERY_ALL_PACKAGES added: Android 11+ package visibility made
+PackageManager.getReceiverInfo fail for every non-visible target, which
+silently misrouted ALL broadcast deliveries to the fallback path
+(Robolectric's permissive PM hid this from the unit tests, the AVD e2e
+caught it). Personal sideloaded device; the launcher's standing decision
+is a fully arbitrary intent scope, and arbitrary delivery needs to see
+arbitrary packages.
+
+New e2e leg (clock-intent-delivery): clock commands assert the foreground
+activity is never com.bnyro.clock (topResumedActivity checked on every
+leg, screenshots), the stopwatch starts in the background, and broadcast
+delivery works with the draw-over-apps grant revoked. Kotlin 56 + pytest
+54 green.
+
 ## v8, fallback results carry the reason; service debug seam
 
 <2026-11-15 Sat>
