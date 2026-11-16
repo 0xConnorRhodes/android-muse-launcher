@@ -128,7 +128,7 @@ data class LaunchResult(
  * the direct start threw, whether the input was valid), picks the result.
  */
 object LaunchPlanner {
-    enum class Step { DIRECT, FALLBACK, FAILED, DONE_MARKER }
+    enum class Step { DIRECT, FALLBACK, FAILED, BROADCAST, DONE_MARKER }
 
     /** First step: direct when the draw-over-other-apps exemption is held,
      *  otherwise straight to the notification fallback. */
@@ -152,6 +152,9 @@ object LaunchPlanner {
             // The shade path is a delivery: the raw reason (no overlay grant,
             // or the direct start's exception) rides along for the caller.
             Step.FALLBACK -> LaunchResult(true, LaunchStatus.FALLBACK_NOTIFICATION, locked, target, failure)
+            // A broadcast delivery (receiver-targeted specs): same success
+            // vocabulary as a direct activity start - the broadcast was sent.
+            Step.BROADCAST -> LaunchResult(true, LaunchStatus.LAUNCHED_DIRECT, locked, target)
             else -> LaunchResult(false, LaunchStatus.FAILED, locked, target, failure)
         }
 }
@@ -241,6 +244,22 @@ object Launcher {
         fallbackTarget: String = summary,
     ): LaunchResult {
         val isLocked = locked(context)
+
+        // Receiver-targeted specs (clock commands since v33) BROADCAST:
+        // delivery is background-only, never surfaces UI, and does not need
+        // the draw-over-apps grant or the fallback notification at all.
+        val component = built.component
+        if (component != null && isReceiver(context, component)) {
+            return try {
+                context.sendBroadcast(built)
+                LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.BROADCAST, isLocked, null)
+            } catch (e: Exception) {
+                val reason = "${e.javaClass.simpleName}: ${e.message ?: "no message"}"
+                Log.w(TAG, "$command broadcast failed: $reason")
+                LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FAILED, isLocked, reason)
+            }
+        }
+
         var directOk = false
         var directError: String? = null
         var step = LaunchPlanner.firstStep(Settings.canDrawOverlays(context))
@@ -276,6 +295,19 @@ object Launcher {
             )
         }
     }
+
+    /** True when [component] resolves to an exported receiver (clock
+     *  commands since clock v33 broadcast to one). A component that
+     *  resolves to neither receiver nor activity is a launch failure and
+     *  falls through to the activity path, which reports the raw
+     *  ActivityNotFoundException. */
+    private fun isReceiver(context: Context, component: android.content.ComponentName): Boolean =
+        try {
+            context.packageManager.getReceiverInfo(component, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
 
     private fun fallbackTitle(command: String): String = when (command) {
         "navigate" -> "Tap to navigate"

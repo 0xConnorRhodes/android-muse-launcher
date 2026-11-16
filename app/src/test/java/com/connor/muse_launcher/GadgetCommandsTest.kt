@@ -27,6 +27,46 @@ class GadgetCommandsTest {
         JSONObject(GadgetCommands.invoke(app, command, params))
 
     @Test
+    fun receiverTargetedIntentBroadcastsAndNeverFallsBack() {
+        TestProbeReceiver.reset()
+        // Clock commands (clock v33+) target an exported RECEIVER: delivery
+        // is a background broadcast - no overlay grant involved, no
+        // fallback notification, same launched_direct vocabulary.
+        val result = invoke(
+            "intent",
+            """{"action": "com.bnyro.clock.remote.COMMAND",
+                "component": "com.connor.muse_launcher/.BootReceiver",
+                "extras": {"cmd": {"t": "s", "v": "{\"action\":\"probe\"}"}}}""",
+        )
+        assertTrue(result.optBoolean("ok"))
+        assertEquals("launched_direct", result.optString("status"))
+        assertNull(result.opt("reason"))
+        // the broadcast actually went out with the payload intact
+        // (TestProbeReceiver is a debug-only manifest component); Robolectric
+        // queues explicit broadcasts, so idle the main looper first
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val received = TestProbeReceiver.last
+        assertEquals("com.bnyro.clock.remote.COMMAND", received?.action)
+        assertEquals("{\"action\":\"probe\"}", received?.getStringExtra("cmd"))
+    }
+
+    @Test
+    fun missingComponentFallsBackWithTheRawReason() {
+        // a component that is neither receiver nor activity: the direct
+        // path throws and the fallback carries the raw reason
+        val result = invoke(
+            "intent",
+            """{"action": "com.bnyro.clock.remote.COMMAND",
+                "component": "com.connor.muse_launcher/.NoSuchReceiver"}""",
+        )
+        assertTrue("status was ${result} (need ok+fallback)", result.optBoolean("ok"))
+        assertEquals("fallback_notification", result.optString("status"))
+        // with no overlay grant the reason is the no-grant note; the e2e's
+        // granted case surfaces the raw ActivityNotFoundException instead
+        assertTrue(result.optString("reason").isNotBlank())
+    }
+
+    @Test
     fun dispatchesUnknownCommandsToAnError() {
         val result = invoke("shell", """{"cmd": "id"}""")
         assertFalse(result.optBoolean("ok"))
