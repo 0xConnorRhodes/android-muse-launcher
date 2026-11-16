@@ -19,6 +19,13 @@
          GadgetService for why specialUse and not dataSync. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Android 11+ package visibility: the intent command must resolve
+         receiver/activity components in ANY target app (receiver-targeted
+         specs broadcast to e.g. the Clock app's RemoteCommandReceiver;
+         without visibility getReceiverInfo fails and every broadcast
+         delivery would be misrouted to the fallback). Personal sideloaded
+         device, fully arbitrary intent scope per the standing decision. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application
             android:allowBackup="false"
