@@ -1,6 +1,6 @@
 # Changelog
 
-## v9, receiver-aware intent routing (broadcast delivery); QUERY_ALL_PACKAGES
+## v12, receiver-aware intent routing (broadcast delivery); QUERY_ALL_PACKAGES
 
 <2026-11-16 Sun>
 
