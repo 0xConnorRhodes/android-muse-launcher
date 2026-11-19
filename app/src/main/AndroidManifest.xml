@@ -27,6 +27,22 @@
          device, fully arbitrary intent scope per the standing decision. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
+    <!-- Shared fleet remote-command permission. The launcher is the
+         PERMISSION'S DECLARER and its holder: sibling apps' remote front
+         doors (Clock .remote.RemoteCommandReceiver, Music Player
+         .remote.RemoteCommandActivity, the SMS proxy app
+         .remote.SmsCommandReceiver) guard themselves with it at
+         signature protectionLevel, so only apps signed with the shared
+         signing certificate can deliver a command. Declaring it here (the
+         app that sends every command) means the same-signature grant is
+         automatic everywhere the APKs are installed. -->
+    <permission
+        android:name="com.connor.forge.permission.REMOTE_COMMAND"
+        android:label="@string/forge_remote_command_permission_label"
+        android:description="@string/forge_remote_command_permission_description"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.connor.forge.permission.REMOTE_COMMAND" />
+
     <application
             android:allowBackup="false"
             android:icon="@mipmap/ic_launcher"

@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Muse Launcher</string>
+    <string name="forge_remote_command_permission_label">Remote command delivery</string>
+    <string name="forge_remote_command_permission_description">Allows delivering remote gadget commands to apps holding the same signing certificate</string>
 </resources>

@@ -1,5 +1,21 @@
 # Changelog
 
+## v13, declares the shared remote-command permission
+
+<2026-11-19 Thu>
+
+The launcher is now the declarer of com.connor.forge.permission.
+REMOTE_COMMAND (signature protectionLevel) and holds it. sibling apps'
+remote front doors, Clock's .remote.RemoteCommandReceiver, Music
+Player's .remote.RemoteCommandActivity, and the SMS proxy app's new
+.remote.SmsCommandReceiver, guard themselves with it, so only apps
+signed with the shared signing certificate can deliver a command.
+Declaring it in the launcher (the process that sends every command)
+makes the same-signature grant automatic; delivery itself is unchanged
+and every guarded target verified in AVD e2e (clock-intent-delivery,
+music_player 06-launcher-delivery-guarded, the SMS proxy app sms-proxy-flows
+leg I).
+
 ## v12, receiver-aware intent routing (broadcast delivery); QUERY_ALL_PACKAGES
 
 <2026-11-16 Sun>
