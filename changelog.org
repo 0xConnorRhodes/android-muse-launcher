@@ -1,6 +1,6 @@
 # Changelog
 
-## v15, rebuild with the vendored SDK actually in the APK
+## v16, rebuild with the vendored SDK actually in the APK
 
 <2026-11-20 Thu>
 
@@ -10,7 +10,7 @@ out, gradle packaged muselaunch but no musegadget (empty python srcDirs
 are not a build error), and the gadget service died on its first import
 (`from musegadget import identity` in pairing.get_ble_name →
 ModuleNotFoundError → PyException → "Gadget session stopped") on every
-device including the phone. No Kotlin change in v15, identical code,
+device including the phone. No Kotlin change from v14, identical code,
 SDK present. The release script now gates twice so this shape can never
 ship again: pre-build refusal on uninitialized submodules under the app
 dir, and a post-build check that every top-level python package in the
