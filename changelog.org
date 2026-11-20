@@ -1,5 +1,22 @@
 # Changelog
 
+## v15, rebuild with the vendored SDK actually in the APK
+
+<2026-11-20 Thu>
+
+v14 shipped without the entire vendored muse-gadget-sdk python package:
+the release was built from a tree whose vendor submodule was not checked
+out, gradle packaged muselaunch but no musegadget (empty python srcDirs
+are not a build error), and the gadget service died on its first import
+(`from musegadget import identity` in pairing.get_ble_name →
+ModuleNotFoundError → PyException → "Gadget session stopped") on every
+device including the phone. No Kotlin change in v15, identical code,
+SDK present. The release script now gates twice so this shape can never
+ship again: pre-build refusal on uninitialized submodules under the app
+dir, and a post-build check that every top-level python package in the
+source tree appears in the APK's chaquopy assets (the check that sees
+the v14 gap).
+
 ## v14, delivery-leg timing + commandId in intent gadget results
 
 <2026-11-20 Thu>
