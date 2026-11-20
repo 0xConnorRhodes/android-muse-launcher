@@ -82,6 +82,22 @@ fun validateOpenUri(uri: String?): String? = when {
 /** Result status strings returned on the gadget session. */
 enum class LaunchStatus { LAUNCHED_DIRECT, FALLBACK_NOTIFICATION, FAILED }
 
+/**
+ * Delivery-leg timing for one launch (the v9 music latency work):
+ * when the launcher received the command and when the delivery call
+ * (startActivity / sendBroadcast) returned, so the agent can see the
+ * launcher's share of command latency and correlate the command_id
+ * with the target app's ack/result docs. The gadget result JSON adds:
+ * `receivedAtMs`, `startActivityAtMs`, `launchMs` (duration, ms), and
+ * `commandId` when the target is a known remote-command activity.
+ */
+data class LaunchTiming(
+    val receivedAtMs: Long,
+    val startActivityAtMs: Long? = null,
+) {
+    val launchMs: Long? get() = startActivityAtMs?.let { it - receivedAtMs }
+}
+
 /** One launch invocation's outcome, JSON-shape the Python executor
  *  forwards as the command result (Kotlin object passed into Python,
  *  JSON string in and out, like muse-gadget-everywhere's DeviceBridge).
@@ -93,6 +109,8 @@ data class LaunchResult(
     val locked: Boolean,
     val target: String,
     val reason: String? = null,
+    val timing: LaunchTiming? = null,
+    val commandId: String? = null,
 ) {
     fun toJson(): String {
         val o = org.json.JSONObject()
@@ -101,6 +119,12 @@ data class LaunchResult(
         o.put("locked", locked)
         o.put("target", target)
         if (reason != null) o.put("reason", reason)
+        if (timing != null) {
+            o.put("receivedAtMs", timing.receivedAtMs)
+            timing.startActivityAtMs?.let { o.put("startActivityAtMs", it) }
+            timing.launchMs?.let { o.put("launchMs", it) }
+        }
+        if (commandId != null) o.put("commandId", commandId)
         return o.toString()
     }
 
@@ -112,12 +136,22 @@ data class LaunchResult(
             val status = runCatching {
                 LaunchStatus.valueOf(o.getString("status").uppercase())
             }.getOrDefault(LaunchStatus.FAILED)
+            val hasTiming = o.has("receivedAtMs")
             return LaunchResult(
                 ok = o.optBoolean("ok", false),
                 status = status,
                 locked = o.optBoolean("locked", false),
                 target = o.optString("target", ""),
                 reason = if (o.has("reason") && !o.isNull("reason")) o.getString("reason") else null,
+                timing = if (hasTiming) {
+                    LaunchTiming(
+                        receivedAtMs = o.getLong("receivedAtMs"),
+                        startActivityAtMs = if (o.has("startActivityAtMs")) o.getLong("startActivityAtMs") else null,
+                    )
+                } else {
+                    null
+                },
+                commandId = if (o.has("commandId") && !o.isNull("commandId")) o.getString("commandId") else null,
             )
         }
     }
@@ -145,17 +179,25 @@ object LaunchPlanner {
      *  launch went to the shade, the 2026-11-14 Clock incident shipped as a
      *  bare `fallback_notification` and the ActivityNotFoundException (the
      *  target build predated the command activity) was invisible until the
-     *  logcat was pulled by hand. */
-    fun result(target: String, step: Step, locked: Boolean, failure: String?): LaunchResult =
+     *  logcat was pulled by hand. [timing]/[commandId] ride along when the
+     *  caller measured them (the v9 delivery-leg timing). */
+    fun result(
+        target: String,
+        step: Step,
+        locked: Boolean,
+        failure: String?,
+        timing: LaunchTiming? = null,
+        commandId: String? = null,
+    ): LaunchResult =
         when (step) {
-            Step.DONE_MARKER -> LaunchResult(true, LaunchStatus.LAUNCHED_DIRECT, locked, target)
+            Step.DONE_MARKER -> LaunchResult(true, LaunchStatus.LAUNCHED_DIRECT, locked, target, timing = timing, commandId = commandId)
             // The shade path is a delivery: the raw reason (no overlay grant,
             // or the direct start's exception) rides along for the caller.
-            Step.FALLBACK -> LaunchResult(true, LaunchStatus.FALLBACK_NOTIFICATION, locked, target, failure)
+            Step.FALLBACK -> LaunchResult(true, LaunchStatus.FALLBACK_NOTIFICATION, locked, target, failure, timing, commandId)
             // A broadcast delivery (receiver-targeted specs): same success
             // vocabulary as a direct activity start - the broadcast was sent.
-            Step.BROADCAST -> LaunchResult(true, LaunchStatus.LAUNCHED_DIRECT, locked, target)
-            else -> LaunchResult(false, LaunchStatus.FAILED, locked, target, failure)
+            Step.BROADCAST -> LaunchResult(true, LaunchStatus.LAUNCHED_DIRECT, locked, target, timing = timing, commandId = commandId)
+            else -> LaunchResult(false, LaunchStatus.FAILED, locked, target, failure, timing, commandId)
         }
 }
 
@@ -167,62 +209,77 @@ object LaunchPlanner {
 object Launcher {
     private const val TAG = "Launcher"
 
+    /** Known remote-command target whose intent extras carry the caller's
+     *  command id (Music Player's RemoteCommandActivity, EXTRA_COMMAND_ID). */
+    private const val MUSIC_PLAYER_PACKAGE = "com.connor.music_player"
+    private const val MUSIC_COMMAND_ID_EXTRA = "command_id"
+
     /** navigate: resolve the destination, then launch the proven
      *  google.navigation intent. */
     fun navigate(context: Context, destination: String): LaunchResult {
+        val timing = LaunchTiming(receivedAtMs = System.currentTimeMillis())
         val places = PlacesStore.get(context)
         val invalid = NavCommand.validate(destination)
         val query = NavCommand.resolveQuery(destination, places)
         if (invalid != null) {
-            return record(context, "navigate", destination, LaunchPlanner.result(query, LaunchPlanner.Step.FAILED, locked(context), invalid))
+            return record(context, "navigate", destination, LaunchPlanner.result(query, LaunchPlanner.Step.FAILED, locked(context), invalid, timing))
         }
         // target is the resolved query, the v6 contract (the UI and Muse
         // see the address Maps will be asked for, not the raw name).
-        val result = launch(context, "navigate", query, NavCommand.specFor(destination, places), NavCommand.summary(destination, places))
+        val result = launch(context, "navigate", query, NavCommand.specFor(destination, places), NavCommand.summary(destination, places), timing)
         return record(context, "navigate", destination, result)
     }
 
     /** open: a plain ACTION_VIEW on any URI, no package pinned, Android's
      *  resolver picks the handler. */
     fun open(context: Context, uri: String): LaunchResult {
+        val timing = LaunchTiming(receivedAtMs = System.currentTimeMillis())
         val invalid = validateOpenUri(uri)
         if (invalid != null) {
-            return record(context, "open", uri, LaunchPlanner.result(uri, LaunchPlanner.Step.FAILED, locked(context), invalid))
+            return record(context, "open", uri, LaunchPlanner.result(uri, LaunchPlanner.Step.FAILED, locked(context), invalid, timing))
         }
         val spec = IntentSpec(action = Intent.ACTION_VIEW, data = uri)
-        val result = launch(context, "open", uri, spec, uri)
+        val result = launch(context, "open", uri, spec, uri, timing)
         return record(context, "open", uri, result)
     }
 
     /** intent: the full arbitrary spec. Structural parse failures return
      *  FAILED with the raw reason (never a half-built launch). */
     fun intent(context: Context, params: JSONObject): LaunchResult {
+        val timing = LaunchTiming(receivedAtMs = System.currentTimeMillis())
         val spec = try {
             IntentSpec.parse(params)
         } catch (e: Exception) {
             val reason = "invalid intent spec: ${e.message ?: e.javaClass.simpleName}"
-            return record(context, "intent", "", LaunchPlanner.result("", LaunchPlanner.Step.FAILED, locked(context), reason))
+            return record(context, "intent", "", LaunchPlanner.result("", LaunchPlanner.Step.FAILED, locked(context), reason, timing))
         }
         val built = try {
             spec.buildIntent()
         } catch (e: Exception) {
             val reason = "cannot build intent: ${e.message ?: e.javaClass.simpleName}"
-            return record(context, "intent", spec.summary(), LaunchPlanner.result(spec.summary(), LaunchPlanner.Step.FAILED, locked(context), reason))
+            return record(context, "intent", spec.summary(), LaunchPlanner.result(spec.summary(), LaunchPlanner.Step.FAILED, locked(context), reason, timing))
         }
-        val result = launchBuilt(context, "intent", spec.summary(), built, spec)
+        val result = launchBuilt(context, "intent", spec.summary(), built, spec, timing = timing)
         return record(context, "intent", spec.summary(), result)
     }
 
     /** Build the intent from the spec, then run the shared flow. [target]
      *  is what the result and the UI report: the resolved Maps query for
      *  navigate, the URI for open. */
-    private fun launch(context: Context, command: String, target: String, spec: IntentSpec, summary: String): LaunchResult {
+    private fun launch(
+        context: Context,
+        command: String,
+        target: String,
+        spec: IntentSpec,
+        summary: String,
+        timing: LaunchTiming,
+    ): LaunchResult {
         val built = try {
             spec.buildIntent()
         } catch (e: Exception) {
-            return LaunchPlanner.result(target, LaunchPlanner.Step.FAILED, locked(context), "cannot build intent: ${e.message}")
+            return LaunchPlanner.result(target, LaunchPlanner.Step.FAILED, locked(context), "cannot build intent: ${e.message}", timing)
         }
-        return launchBuilt(context, command, summary, built, spec, fallbackTarget = target)
+        return launchBuilt(context, command, summary, built, spec, fallbackTarget = target, timing = timing)
     }
 
     /**
@@ -242,8 +299,10 @@ object Launcher {
         built: Intent,
         spec: IntentSpec,
         fallbackTarget: String = summary,
+        timing: LaunchTiming = LaunchTiming(receivedAtMs = System.currentTimeMillis()),
     ): LaunchResult {
         val isLocked = locked(context)
+        val commandId = extractCommandId(built)
 
         // Receiver-targeted specs (clock commands since v33) BROADCAST:
         // delivery is background-only, never surfaces UI, and does not need
@@ -252,11 +311,14 @@ object Launcher {
         if (component != null && isReceiver(context, component)) {
             return try {
                 context.sendBroadcast(built)
-                LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.BROADCAST, isLocked, null)
+                LaunchPlanner.result(
+                    fallbackTarget, LaunchPlanner.Step.BROADCAST, isLocked, null,
+                    timing.copy(startActivityAtMs = System.currentTimeMillis()), commandId,
+                )
             } catch (e: Exception) {
                 val reason = "${e.javaClass.simpleName}: ${e.message ?: "no message"}"
                 Log.w(TAG, "$command broadcast failed: $reason")
-                LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FAILED, isLocked, reason)
+                LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FAILED, isLocked, reason, timing, commandId)
             }
         }
 
@@ -274,7 +336,12 @@ object Launcher {
             }
             step = LaunchPlanner.afterDirect(directOk)
         }
-        if (directOk) return LaunchPlanner.result(fallbackTarget, step, isLocked, null)
+        if (directOk) {
+            return LaunchPlanner.result(
+                fallbackTarget, step, isLocked, null,
+                timing.copy(startActivityAtMs = System.currentTimeMillis()), commandId,
+            )
+        }
 
         // Fallback: the notification is the launch path. Post it even when
         // the phone is locked (the full-screen intent wakes the screen), 
@@ -286,12 +353,16 @@ object Launcher {
         val reason = directError
             ?: "no draw-over-apps grant; not attempting a direct start"
         val posted = Notifier.postLaunchFallback(context, summary, specToJson(spec), fallbackTitle(command))
+        // The shade IS the delivery when the direct start was skipped, so
+        // the notification-post time lands in startActivityAtMs: the
+        // duration receivedAt→here is the launcher's full delivery leg.
+        val done = timing.copy(startActivityAtMs = System.currentTimeMillis())
         return if (posted) {
-            LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FALLBACK, isLocked, reason)
+            LaunchPlanner.result(fallbackTarget, LaunchPlanner.Step.FALLBACK, isLocked, reason, done, commandId)
         } else {
             LaunchPlanner.result(
                 fallbackTarget, LaunchPlanner.Step.FAILED, isLocked,
-                "$reason; could not post the fallback notification",
+                "$reason; could not post the fallback notification", done, commandId,
             )
         }
     }
@@ -341,6 +412,21 @@ object Launcher {
 
     private fun locked(context: Context): Boolean =
         context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    /**
+     * The remote-command id for known targets (the v9 music latency
+     * work): Music Player's RemoteCommandActivity takes its command id
+     * in the `command_id` string extra. Extracted verbatim so the
+     * gadget result correlates the delivery leg with the app's
+     * `ack:<id>` / `command:<id>` docs in the command-docs database. Only the
+     * known Music Player package is matched, other apps' extra keys
+     * mean nothing to this result contract.
+     */
+    private fun extractCommandId(built: Intent): String? {
+        val pkg = built.component?.packageName ?: return null
+        if (pkg != MUSIC_PLAYER_PACKAGE) return null
+        return built.getStringExtra(MUSIC_COMMAND_ID_EXTRA)?.takeIf { it.isNotBlank() }
+    }
 
     private fun record(context: Context, command: String, rawInput: String, result: LaunchResult): LaunchResult {
         GadgetState.lastCommand.value = GadgetState.LastCommand(

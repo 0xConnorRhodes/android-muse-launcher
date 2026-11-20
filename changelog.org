@@ -1,5 +1,21 @@
 # Changelog
 
+## v14, delivery-leg timing + commandId in intent gadget results
+
+<2026-11-20 Thu>
+
+Intent deliveries now report the launcher's share of command latency:
+the result JSON gains `receivedAtMs` (command received),
+`startActivityAtMs` (startActivity returned; for shade deliveries the
+fallback notification post time), `launchMs` (duration in ms), and
+`commandId`, the Music Player command id extracted verbatim from the
+intent's `command_id` extra (known-target packages only; other apps'
+extras are not this contract). the agent correlates the delivery leg with
+Music Player's new `ack:<id>` / `command:<id>` docs in
+the command-docs database instead of trusting `launched_direct` alone. No
+behavior change to the launch paths themselves; older fields are
+untouched and the extra keys are additive.
+
 ## v13, declares the shared remote-command permission
 
 <2026-11-19 Thu>

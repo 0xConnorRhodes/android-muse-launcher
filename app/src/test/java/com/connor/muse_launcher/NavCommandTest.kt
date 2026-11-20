@@ -183,4 +183,37 @@ class LaunchResultTest {
         // An unknown status string can never be trusted as a success marker.
         assertEquals(LaunchStatus.FAILED, unknown.status)
     }
+
+    @Test
+    fun timingAndCommandIdRideTheJsonWhenPresent() {
+        // v9 delivery-leg timing: the music latency work needs the launcher's
+        // received→delivered window plus the command id in the result so
+        // the agent can correlate with the app's ack/result docs.
+        val timing = LaunchTiming(receivedAtMs = 1000, startActivityAtMs = 1375)
+        assertEquals(375L, timing.launchMs)
+        val json = LaunchResult(true, LaunchStatus.LAUNCHED_DIRECT, false, "target", timing = timing, commandId = "abc-123").toJson()
+        val o = org.json.JSONObject(json)
+        assertEquals(1000L, o.getLong("receivedAtMs"))
+        assertEquals(1375L, o.getLong("startActivityAtMs"))
+        assertEquals(375L, o.getLong("launchMs"))
+        assertEquals("abc-123", o.getString("commandId"))
+
+        val parsed = LaunchResult.fromJson(json)
+        assertEquals(timing, parsed.timing)
+        assertEquals("abc-123", parsed.commandId)
+    }
+
+    @Test
+    fun timingWithoutDeliveryOmitsDurationAndCommandId() {
+        // A validation-failed result never delivered anything: receivedAtMs
+        // only, and no commandId key at all (older executors must not see
+        // surprise keys).
+        val json = LaunchResult(false, LaunchStatus.FAILED, false, "x", reason = "bad", timing = LaunchTiming(receivedAtMs = 5)).toJson()
+        val o = org.json.JSONObject(json)
+        assertEquals(5L, o.getLong("receivedAtMs"))
+        assertFalse(o.has("startActivityAtMs"))
+        assertFalse(o.has("launchMs"))
+        assertFalse(o.has("commandId"))
+        assertNull(LaunchResult.fromJson(json).timing?.startActivityAtMs)
+    }
 }

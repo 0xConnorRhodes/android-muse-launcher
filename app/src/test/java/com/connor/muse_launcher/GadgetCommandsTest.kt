@@ -67,6 +67,41 @@ class GadgetCommandsTest {
     }
 
     @Test
+    fun musicIntentCarriesCommandIdAndDeliveryTiming() {
+        // v9 music latency work: the Music Player command id is extracted
+        // from the intent extras (known target only) and the result carries
+        // the delivery-leg timing, so the gadget result correlates with the
+        // app's ack:<id> / command:<id> docs in the command-docs database.
+        val result = invoke(
+            "intent",
+            """{"action": "com.connor.music_player.remote.COMMAND",
+                "component": "com.connor.music_player/.remote.RemoteCommandActivity",
+                "extras": {"cmd": {"t": "s", "v": "{\"action\":\"pause\"}"},
+                            "command_id": {"t": "s", "v": "e2e-id-42"}}}""",
+        )
+        assertTrue(result.optBoolean("ok"))
+        assertEquals("fallback_notification", result.optString("status"))
+        assertEquals("e2e-id-42", result.optString("commandId"))
+        assertTrue(result.has("receivedAtMs"))
+        assertTrue(result.has("startActivityAtMs"))
+        assertTrue(result.getLong("launchMs") >= 0)
+    }
+
+    @Test
+    fun nonMusicIntentLeavesCommandIdOut() {
+        // Only known remote-command targets get the commandId field; a
+        // random app's command_id extra is not our contract.
+        val result = invoke(
+            "intent",
+            """{"action": "android.intent.action.VIEW",
+                "component": "com.example.other/.MainActivity",
+                "extras": {"command_id": {"t": "s", "v": "nope"}}}""",
+        )
+        assertTrue(result.optBoolean("ok"))
+        assertFalse(result.has("commandId"))
+    }
+
+    @Test
     fun dispatchesUnknownCommandsToAnError() {
         val result = invoke("shell", """{"cmd": "id"}""")
         assertFalse(result.optBoolean("ok"))
