@@ -1,5 +1,19 @@
 # Changelog
 
+## v17, the launch timing fields reach the agent's gadget result
+
+<2026-11-20 Thu>
+
+The v16 delivery-leg timing fields (receivedAtMs, startActivityAtMs,
+launchMs, commandId) were emitted by the Kotlin bridge but dropped by
+the Python executor's result whitelist, muselaunch/compat.py's
+_RESULT_KEYS filtered them out, so device.invoke returned only
+{locked, ok, status, target}. The four keys are now in the whitelist
+and pinned by executor-level pytest tests: a fake native bridge with
+the full LaunchResult JSON must carry all four into the ok() payload,
+and an older shape without timing must still map unchanged (no keys
+invented). No other behavior change.
+
 ## v16, rebuild with the vendored SDK actually in the APK
 
 <2026-11-20 Thu>

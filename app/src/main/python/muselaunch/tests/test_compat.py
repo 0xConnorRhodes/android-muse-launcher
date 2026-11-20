@@ -199,6 +199,51 @@ def test_intent_requires_an_action(executor):
     assert "action" in result["error"]
 
 
+def test_intent_timing_and_command_id_survive_the_executor_payload(executor):
+    # The v16 delivery-leg work: the Kotlin bridge emits receivedAtMs,
+    # startActivityAtMs, launchMs and commandId in the LaunchResult JSON;
+    # the executor whitelist (_RESULT_KEYS) must carry them into the ok()
+    # payload. Live incident 2026-11-20: the fields existed on the native
+    # side but the executor filtered them out, so the agent's device.invoke
+    # result contained only {locked, ok, status, target}.
+    executor._native = FakeNative({
+        "intent": json.dumps({
+            "ok": True, "status": "launched_direct", "locked": False,
+            "target": "pause",
+            "receivedAtMs": 1795199085719,
+            "startActivityAtMs": 1795199085769,
+            "launchMs": 50,
+            "commandId": "e2e-id-42",
+        }),
+    })
+    result = executor.run("intent", {
+        "action": "com.connor.music_player.remote.COMMAND",
+        "component": "com.connor.music_player/.remote.RemoteCommandActivity",
+        "extras": {"command_id": {"t": "s", "v": "e2e-id-42"}},
+    })
+    assert result["ok"] is True
+    for key, value in (
+        ("receivedAtMs", 1795199085719),
+        ("startActivityAtMs", 1795199085769),
+        ("launchMs", 50),
+        ("commandId", "e2e-id-42"),
+    ):
+        assert result["payload"][key] == value
+
+
+def test_launch_result_without_timing_still_maps(executor):
+    # Older bridge shapes (and non-timing deliveries like navigate) must
+    # keep working: no timing keys in the reply, none invented in the
+    # payload.
+    executor._native = FakeNative({
+        "navigate": json.dumps({"ok": True, "status": "launched_direct", "locked": False, "target": "home"}),
+    })
+    result = executor.run("navigate", {"destination": "home"})
+    assert result["ok"] is True
+    assert result["payload"] == {"status": "launched_direct", "locked": False, "target": "home"}
+    assert not any(k in result["payload"] for k in ("receivedAtMs", "startActivityAtMs", "launchMs", "commandId"))
+
+
 def test_intent_maps_parse_failure_reason(executor):
     executor._native = FakeNative({
         "intent": json.dumps({"ok": False, "status": "failed", "locked": False, "target": "", "reason": "invalid intent spec: unknown flag name: NOPE"}),

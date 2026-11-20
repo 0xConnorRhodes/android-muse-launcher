@@ -46,8 +46,14 @@ _LAUNCH_COMMANDS = {"navigate": "navigate", "open": "open", "intent": "intent"}
 _PLACES_COMMANDS = {"places_list": "placesList", "places_set": "placesSet", "places_delete": "placesDelete"}
 # reason rides on fallback_notification results too (why the direct start
 # was skipped or refused, the 2026-11-14 Clock diagnosis would have been
-# one gadget result instead of an adb bugreport).
-_RESULT_KEYS = ("status", "locked", "query", "target", "reason")
+# one gadget result instead of an adb bugreport). The timing keys (v16
+# delivery-leg work) ride on intent results so the agent can correlate the
+# delivery leg with the target app's ack/result docs and see the
+# launcher's share of command latency.
+_RESULT_KEYS = (
+    "status", "locked", "query", "target", "reason",
+    "receivedAtMs", "startActivityAtMs", "launchMs", "commandId",
+)
 
 # Bounds mirrored by the Kotlin side; checked here so malformed calls
 # stop at validation with a plain error.
