@@ -70,6 +70,7 @@ done
 echo "$appearance" | grep -q 'LIGHT_STATUS_BARS' ||
     { echo "e2e: status bar is not in the light (dark icons) appearance: $appearance" >&2; exit 1; }
 e2e_screenshot 01-status-top
+e2e_assert_status_bar_legible "$E2E_OUT/01-status-top.png" 01-status-top
 
 # ------------------------------------------------------------------ service
 e2e_tap_text "Start service"

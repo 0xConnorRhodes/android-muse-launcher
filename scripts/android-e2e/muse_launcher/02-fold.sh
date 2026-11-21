@@ -21,10 +21,13 @@ adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell pm clear "$PKG" >/dev/null
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
-# Skip on non-foldable AVDs (no posture support there).
+# Skip on non-foldable AVDs (no posture support there). print-state alone
+# is NOT a foldability test, a plain phone AVD answers state 0 (DEFAULT);
+# gate on the -fold AVD name too (fold-avd-created-without-device-profile.md).
+AVD_NAME=$(adb emu avd name 2>/dev/null | head -1 | tr -d '\r')
 STATE=$(adb_e shell cmd device_state print-state 2>/dev/null | tr -dc '0-9')
-if [ -z "$STATE" ]; then
-    note "no foldable posture on this AVD, skipping (run with --avd muse-launcher-e2e-fold)"
+if [ -z "$STATE" ] || ! echo "$AVD_NAME" | grep -q -- '-fold'; then
+    note "no foldable posture on this AVD ($AVD_NAME), skipping (run with --device-class fold)"
     exit 0
 fi
 
@@ -89,6 +92,7 @@ shot_surfaces() { # LABEL
     echo "$appearance" | grep -q 'LIGHT_STATUS_BARS' ||
         { echo "e2e: $label, status bar not in light (dark icons) appearance: $appearance" >&2; exit 1; }
     e2e_screenshot_matching_display "${label}-status"
+    e2e_assert_status_bar_legible "$E2E_OUT/${label}-status.png" "$label"
     e2e_scroll_to_text "Battery: Unrestricted" 12
     e2e_wait_text "Draw over other apps" 10
     e2e_wait_text "Full-screen navigation notifications" 10

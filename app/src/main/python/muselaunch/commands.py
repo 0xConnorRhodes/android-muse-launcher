@@ -29,8 +29,12 @@ NAVIGATE_SPEC = {
         "(seeded with home/work/church, editable via places_set) resolves "
         "it second. Street addresses, business names and descriptive text "
         "('1600 Amphitheatre Parkway', 'a neighborhood grocery store') pass straight "
-        "through as the Maps query. Result: status launched_direct | "
-        "fallback_notification (a tap-to-navigate notification) | failed "
+        "through as the Maps query. A navigation LINK also rides here "
+        "unmodified: a google.navigation:q=... URI or a Google Maps "
+        "directions URL (https) passes through as the intent data URI with "
+        "Maps pinned, exactly like the intent command payload documented "
+        "in the payload doc. Result: status launched_direct "
+        "| fallback_notification (a tap-to-navigate notification) | failed "
         "(with reason), plus locked and the resolved query."
     ),
     "required": {
@@ -38,8 +42,10 @@ NAVIGATE_SPEC = {
             "type": "string",
             "description": (
                 "An address or 'lat,lng' resolved from the your own places "
-                "store, a saved place's bare name (launcher's own map), or "
-                "free text to search Maps for."
+                "store, a saved place's bare name (launcher's own map), free "
+                "text to search Maps for, or a ready navigation link "
+                "(google.navigation:q=... URI or a Maps directions URL) that "
+                "passes through unbuilt."
             ),
         },
     },

@@ -44,6 +44,16 @@ object NavCommand {
     fun resolveQuery(destination: String, places: Places): String =
         places.resolve(destination) ?: destination
 
+    /** A destination that is already a navigation link instead of a search
+     *  query: a google.navigation: URI (the exact wire shape the retired
+     *  launcher backend's navigation_spec built) or an http(s) URL (a Maps
+     *  directions link). Links ride as the intent data URI unbuilt, the
+     *  launcher must never wrap one in google.navigation:q=. */
+    fun isLink(destination: String): Boolean =
+        destination.startsWith("google.navigation:") ||
+            destination.startsWith("http://") ||
+            destination.startsWith("https://")
+
     /** The intent data URI for a resolved query, percent-encoded the way
      *  Maps expects (java.net.URLEncoder is form encoding, so '+' must be
      *  rewritten; Maps reads %20 as a space, + as a literal plus). */
@@ -56,16 +66,33 @@ object NavCommand {
 
     /** The navigate command as a full intent spec (data + pinned Maps
      *  package), so every launch command, navigate included, shares one
-     *  fallback representation: an IntentSpec JSON. */
-    fun specFor(destination: String, places: Places): IntentSpec = IntentSpec(
-        action = Intent.ACTION_VIEW,
-        data = navUri(resolveQuery(destination, places)),
-        pkg = MAPS_PACKAGE,
-    )
+     *  fallback representation: an IntentSpec JSON. A link destination
+     *  passes through as the data URI with Maps pinned (Maps registers its
+     *  own directions URLs; anything else comes back as an honest
+     *  fallback with the raw reason, generic URLs belong to `open`). */
+    fun specFor(destination: String, places: Places): IntentSpec {
+        val query = resolveQuery(destination, places)
+        return when {
+            isLink(query) -> IntentSpec(
+                action = Intent.ACTION_VIEW,
+                data = query,
+                pkg = MAPS_PACKAGE,
+            )
+            else -> IntentSpec(
+                action = Intent.ACTION_VIEW,
+                data = navUri(query),
+                pkg = MAPS_PACKAGE,
+            )
+        }
+    }
 
-    /** Input validation shared by the Kotlin bridge and its tests. */
+    /** Input validation shared by the Kotlin bridge and its tests. Links
+     *  get the open command's URI bound (a Maps directions URL runs far
+     *  past the search-query cap); queries keep the tight one. */
     fun validate(destination: String?): String? = when {
         destination == null || destination.isBlank() -> "destination is required"
+        isLink(destination) ->
+            if (destination.length > MAX_URI_LEN) "destination is too long" else null
         destination.length > MAX_DESTINATION_LEN -> "destination is too long"
         else -> null
     }

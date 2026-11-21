@@ -55,6 +55,42 @@ class NavCommandTest {
     }
 
     @Test
+    fun linkDestinationsPassThroughUnwrapped() {
+        // A google.navigation: URI is the retired backend's exact wire
+        // shape, it must ride unbuilt as the data URI, Maps pinned, and
+        // never be wrapped again in google.navigation:q=.
+        val nav = "google.navigation:q=350%205th%20Ave%2C%20New%20York%2C%20NY"
+        val navSpec = NavCommand.specFor(nav, places())
+        assertEquals(Intent.ACTION_VIEW, navSpec.action)
+        assertEquals(nav, navSpec.data)
+        assertEquals(NavCommand.MAPS_PACKAGE, navSpec.pkg)
+        assertTrue(NavCommand.isLink(nav))
+
+        // A Maps directions URL likewise rides as-is, Maps pinned.
+        val directions = "https://www.google.com/maps/dir/?api=1&destination=Mountain+View"
+        val dirSpec = NavCommand.specFor(directions, places())
+        assertEquals(Intent.ACTION_VIEW, dirSpec.action)
+        assertEquals(directions, dirSpec.data)
+        assertEquals(NavCommand.MAPS_PACKAGE, dirSpec.pkg)
+        assertTrue(NavCommand.isLink(directions))
+        assertTrue(NavCommand.isLink("http://maps.google.com/?q=x"))
+        assertFalse(NavCommand.isLink("1600 Amphitheatre Pkwy"))
+        assertFalse(NavCommand.isLink("home"))
+
+        // resolveQuery never treats a link as a place name.
+        assertEquals(nav, NavCommand.resolveQuery(nav, places()))
+    }
+
+    @Test
+    fun linksGetTheUriBoundQueriesKeepTheTightOne() {
+        // A directions URL is routinely longer than the search-query cap.
+        assertNull(NavCommand.validate("https://www.google.com/maps/dir/?api=1&destination=" + "a".repeat(400)))
+        assertEquals("destination is too long", NavCommand.validate("a".repeat(NavCommand.MAX_DESTINATION_LEN + 1)))
+        assertEquals("destination is too long", NavCommand.validate("https://x.com/" + "a".repeat(NavCommand.MAX_URI_LEN + 1)))
+        assertNull(NavCommand.validate("google.navigation:q=" + "a".repeat(NavCommand.MAX_URI_LEN - 20)))
+    }
+
+    @Test
     fun navigateSpecCarriesTheMapsPinnedView() {
         val spec = NavCommand.specFor("home", places())
         assertEquals(Intent.ACTION_VIEW, spec.action)

@@ -41,7 +41,11 @@ app/src/main/java/…/              <- Kotlin: GATT transport, service, UI, navi
 - navigate resolves bare names against the launcher's own places map
   (Kotlin `Places`, seeded home/work/church, editable via the places
   commands); Muse resolves your own places store first, caller-side,
-  and sends the resolved address. All three launch commands share the
+  and sends the resolved address. A ready navigation link (a
+  `google.navigation:` URI or a Maps directions URL) passes through
+  unbuilt with Maps pinned, the same wire shape the retired backend's
+  `navigation_spec` shipped; the agent's payload doc is
+  `the payload doc`. All three launch commands share the
   proven path from `the retired in-fleet launcher app`: direct `startActivity` under
   the draw-over-other-apps exemption, falling back to a high-importance
   full-screen-intent notification through `LaunchProxyActivity` (the

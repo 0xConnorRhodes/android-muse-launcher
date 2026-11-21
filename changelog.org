@@ -1,5 +1,46 @@
 # Changelog
 
+## v18, navigate carries a navigation link; the navigation payload documented for the agent
+
+<2026-11-21 Fri>
+
+On 2026-11-20 Connor asked the agent to "navigate to church" and she could
+only hand him a tappable link: the retired backend's navigate command
+(its `navigation_spec` wire shape, ACTION_VIEW + `google.navigation:q=`
++ Maps pinned, direct startActivity, `launched_direct` on success) was
+restored in v7 but never documented in the doc the agent constructs
+payloads from (the payload doc covered Clock, Music Player and
+SMS only), and the `navigate` command itself mangled any ready link: a
+`google.navigation:` URI or Maps directions URL was percent-encoded
+INTO a `q=` parameter (a search for the URL text), and links past the
+300-char search-query cap were refused outright.
+
+`NavCommand` now detects link-shaped destinations (`google.navigation:`,
+`http://`, `https://`) and passes them through unbuilt as the intent
+data URI with Maps pinned, exactly the old command's shape, shared by
+both the `navigate` and `intent` gadget commands; validation gives
+links the open command's 2048-char URI bound (search queries keep the
+tight 300). `the payload doc` gains a Navigation section:
+the exact `device.invoke("intent", ...)` payload (no component, no
+extras) with a copyable church example, the `navigate` shortcut, and
+what `launched_direct` does and does not prove (delivery, not Maps'
+sign-in/consent/route state).
+
+Tests: Robolectric link pass-through (google.navigation URI kept whole
++ Maps pin, directions URL as-is, validation bounds) and Python
+catalog description updates; new e2e scenario 04-navigation-direct
+proves on the AVD, with the draw-over-apps grant held and the command
+fired through the launcher service (the gadget session's exact
+posture): the agent's literal intent payload, navigate-by-place-name,
+navigate with a google.navigation link, and navigate with a directions
+URL all return `launched_direct` with Maps as the resumed activity,
+and the revoked-grant leg still reports `fallback_notification` with
+the raw reason. 02-fold gains the pixel status-bar-legibility assert
+in every posture, and its skip probe now gates on the -fold AVD name
+in addition to print-state (a plain phone AVD answers state 0, so the
+scenario ran its fold branch on the phone pool and failed there, 
+fold-avd-created-without-device-profile.md's documented rule).
+
 ## v17, the launch timing fields reach the agent's gadget result
 
 <2026-11-20 Thu>
