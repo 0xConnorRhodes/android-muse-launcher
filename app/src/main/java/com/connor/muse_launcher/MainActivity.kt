@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
@@ -70,7 +73,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        SystemBars.useDarkIcons(window)
+        SystemBars.applyTheme(window, SystemBars.isDarkTheme(resources.configuration))
         Notifier.ensureChannels(this)
         gadgetPaired = PairController.isPaired(this)
         askForMissingNotificationPermission()
@@ -79,7 +82,12 @@ class MainActivity : ComponentActivity() {
         // ViewModel and the Python session already survived.
         if (savedInstanceState == null) handleLaunchIntent(intent)
         else reconcileSignIn()
-        setContent { MaterialTheme { StatusScreen() } }
+        setContent {
+            val darkTheme = isSystemInDarkTheme()
+            MaterialTheme(
+                colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme(),
+            ) { StatusScreen() }
+        }
         PairController.adoptBakedTokenIfUnset(this) {
             runOnUiThread { refreshPairingFacts() }
         }
@@ -145,7 +153,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        SystemBars.useDarkIcons(window)
+        SystemBars.applyTheme(window, SystemBars.isDarkTheme(resources.configuration))
         gadgetPaired = PairController.isPaired(this)
         refreshPairingFacts()
         grants = readGrants()

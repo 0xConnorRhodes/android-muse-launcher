@@ -1,5 +1,29 @@
 # Changelog
 
+## Follow the system dark/light mode
+
+<2026-12-06 Sun>
+
+The app rendered its light theme regardless of the system setting:
+MainActivity wrapped the status screen in a bare MaterialTheme (always
+the default light scheme), SystemBars forced dark status-bar icons in
+both modes, and the XML theme was light-only.
+
+The app now follows the system dark/light mode, the same pattern as
+the other fleet apps. MainActivity picks darkColorScheme() or
+lightColorScheme() from isSystemInDarkTheme(). SystemBars.applyTheme
+sets the status and navigation bar appearance from the active theme
+(dark icons on the light bars, light icons on the dark bars), called
+from onCreate and onResume with the current configuration's night
+mode. A new values-night variant of Theme.MuseLauncher carries the
+matching window flags (no windowLightStatusBar, black window
+background) for the frames before the runtime call runs.
+
+Tests: LightStatusBarTest is replaced by SystemThemeTest, which
+asserts both theme variants' status-bar flags, the bar appearance in
+both modes, and the uiMode night detection, alongside the existing
+no-Bluetooth and pairing-file checks.
+
 ## v18, navigate carries a navigation link; the navigation payload documented for the agent
 
 <2026-11-21 Fri>
