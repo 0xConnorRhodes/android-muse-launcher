@@ -48,12 +48,12 @@ def save_sdk_token(files_dir: str, token: str) -> None:
         raise ValueError("empty SDK token")
     # Validate against upstream's own shape (not a local copy): if the
     # shape ever changes we follow it, or fail loudly here.
-    if not config._BAKED_TOKEN.fullmatch(token):
+    if not config._SDK_TOKEN.fullmatch(token):
         raise ValueError(
             f"SDK token has wrong shape ({len(token)} chars); "
             "copy it again from gadgets.muse.ai"
         )
-    path = config.state_dir() / config.BAKED_TOKEN_FILE
+    path = config.state_dir() / config.SDK_TOKEN_FILE
     config.state_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
     import os
     import tempfile

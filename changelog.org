@@ -1,3 +1,17 @@
+* The paste flow validates against the vendored SDK's own config module again
+
+<2026-12-13 Sun>
+
+The v21 paste flow crashed on save: the overlay's save_sdk_token
+referenced renamed config attributes (_BAKED_TOKEN / BAKED_TOKEN_FILE)
+that do not exist in the vendored musegadget.config, so a fresh
+install could not save a pasted token. The references point at
+config._SDK_TOKEN and config.SDK_TOKEN_FILE again (the module's real
+names). New host pytest suite covers the save/get round trip against
+the real vendored config, so overlay/SDK drift now fails the test
+suite instead of a device paste.
+
+* The gadget SDK token is entered in the app, not baked at build time
 * The gadget SDK token is entered in the app, not baked at build time (v21)
 
 <2026-12-13 Sun>
