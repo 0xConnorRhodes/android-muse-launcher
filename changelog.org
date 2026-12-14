@@ -47,17 +47,16 @@ asserts both theme variants' status-bar flags, the bar appearance in
 both modes, and the uiMode night detection, alongside the existing
 no-Bluetooth and pairing-file checks.
 
-## v18, navigate carries a navigation link; the navigation payload documented for the agent
+## v18, navigate carries a navigation link
 
 <2026-11-21 Fri>
 
-On 2026-11-20 Connor asked the agent to "navigate to church" and she could
-only hand him a tappable link: the retired backend's navigate command
-(its `navigation_spec` wire shape, ACTION_VIEW + `google.navigation:q=`
-+ Maps pinned, direct startActivity, `launched_direct` on success) was
-restored in v7 but never documented in the doc the agent constructs
-payloads from (the payload doc covered Clock, Music Player and
-SMS only), and the `navigate` command itself mangled any ready link: a
+Asking the agent to "navigate to church" could only hand back a
+tappable link: the retired backend's navigate command (its
+`navigation_spec` wire shape, ACTION_VIEW + `google.navigation:q=` +
+Maps pinned, direct startActivity, `launched_direct` on success) was
+restored in v7 but never documented for the agent as a payload, and
+the `navigate` command itself mangled any ready link: a
 `google.navigation:` URI or Maps directions URL was percent-encoded
 INTO a `q=` parameter (a search for the URL text), and links past the
 300-char search-query cap were refused outright.
@@ -67,11 +66,11 @@ INTO a `q=` parameter (a search for the URL text), and links past the
 data URI with Maps pinned, exactly the old command's shape, shared by
 both the `navigate` and `intent` gadget commands; validation gives
 links the open command's 2048-char URI bound (search queries keep the
-tight 300). `the payload doc` gains a Navigation section:
-the exact `device.invoke("intent", ...)` payload (no component, no
-extras) with a copyable church example, the `navigate` shortcut, and
-what `launched_direct` does and does not prove (delivery, not Maps'
-sign-in/consent/route state).
+tight 300). The navigate command's catalog description now documents
+the exact `device.invoke("navigate", ...)` payload shape (and its
+intent-command twin) so the agent can construct it directly: a place
+name, an address, or a ready link, and what `launched_direct` does and
+does not prove (delivery, not Maps' sign-in/consent/route state).
 
 Tests: Robolectric link pass-through (google.navigation URI kept whole
 + Maps pin, directions URL as-is, validation bounds) and Python
@@ -86,7 +85,7 @@ the raw reason. 02-fold gains the pixel status-bar-legibility assert
 in every posture, and its skip probe now gates on the -fold AVD name
 in addition to print-state (a plain phone AVD answers state 0, so the
 scenario ran its fold branch on the phone pool and failed there, 
-fold-avd-created-without-device-profile.md's documented rule).
+a documented pool rule).
 
 ## v17, the launch timing fields reach the agent's gadget result
 
@@ -129,7 +128,7 @@ the result JSON gains `receivedAtMs` (command received),
 fallback notification post time), `launchMs` (duration in ms), and
 `commandId`, the Music Player command id extracted verbatim from the
 intent's `command_id` extra (known-target packages only; other apps'
-extras are not this contract). the agent correlates the delivery leg with
+extras are not this contract). The agent correlates the delivery leg with
 Music Player's new `ack:<id>` / `command:<id>` docs in
 the command-docs database instead of trusting `launched_direct` alone. No
 behavior change to the launch paths themselves; older fields are
@@ -140,16 +139,13 @@ untouched and the extra keys are additive.
 <2026-11-19 Thu>
 
 The launcher is now the declarer of com.connor.forge.permission.
-REMOTE_COMMAND (signature protectionLevel) and holds it. sibling apps'
-remote front doors, Clock's .remote.RemoteCommandReceiver, Music
-Player's .remote.RemoteCommandActivity, and the SMS proxy app's new
-.remote.SmsCommandReceiver, guard themselves with it, so only apps
-signed with the shared signing certificate can deliver a command.
+REMOTE_COMMAND (signature protectionLevel) and holds it. Sibling apps'
+remote front doors (a clock receiver, a music player activity, an SMS
+front door) guard themselves with the same permission, so only apps
+signed with the same signing certificate can deliver a command.
 Declaring it in the launcher (the process that sends every command)
-makes the same-signature grant automatic; delivery itself is unchanged
-and every guarded target verified in AVD e2e (clock-intent-delivery,
-music_player 06-launcher-delivery-guarded, the SMS proxy app sms-proxy-flows
-leg I).
+makes the same-signature grant automatic; delivery itself is unchanged,
+and every guarded target verified in AVD e2e.
 
 ## v12, receiver-aware intent routing (broadcast delivery); QUERY_ALL_PACKAGES
 
@@ -397,15 +393,13 @@ raw exception message.
 
 <2026-11-13 Fri>
 
-The app uses the same Muse Gadget SDK token the estate's other gadget already
-uses (`the shared SDK token` in the repo-root `the estate secret store`, not a second
-copy). `the old secrets loader` injects it as `BuildConfig.BAKED_TOKEN`, the
-same way another fleet app receives its token. On a
-fresh install with no saved `sdk_token`, the app writes that value through
+The app picks up the shared Muse Gadget SDK token at build time (one
+token provisioned outside the repo, injected as `BuildConfig.BAKED_TOKEN`).
+On a fresh install with no saved `sdk_token`, the app writes that value through
 the existing `save_sdk_token` path, so the status screen shows the token
 configured and Pair is available without pasting. A token already in
 app-private storage wins, and the paste field stays as the override.
-Rotating it is a SOPS update plus a rebuild. The value is never logged.
+Rotating it is a secrets update plus a rebuild. The value is never logged.
 
 ## Session state no longer overwrites the service lifecycle
 
@@ -429,8 +423,8 @@ the release script's source canary so a fresh APK can be deployed.
 <2026-11-14 Fri>
 
 New app at `the repo root` (package `com.connor.muse_launcher`).
-Pairs with a Muse agent as a Muse Gadget, a separate gadget device from
-the estate's the other registered gadget, and holds the persistent gadget session
+Pairs with a Muse agent as a Muse Gadget (a separate gadget device from
+any the agent already has registered), and holds the persistent gadget session
 in a `specialUse` foreground service (not dataSync: Android 15 caps that at
 6h/24h and bans boot starts; the service must run all day and restart at
 boot). Muse invokes exactly one typed command, `navigate`, which resolves
