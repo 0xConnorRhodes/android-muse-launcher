@@ -1,4 +1,4 @@
-* The paste flow validates against the vendored SDK's own config module again
+* The paste flow validates against the vendored SDK's own config module again (v22)
 
 <2026-12-13 Sun>
 
