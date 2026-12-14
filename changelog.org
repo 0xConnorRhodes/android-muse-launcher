@@ -11,7 +11,6 @@ names). New host pytest suite covers the save/get round trip against
 the real vendored config, so overlay/SDK drift now fails the test
 suite instead of a device paste.
 
-* The gadget SDK token is entered in the app, not baked at build time
 * The gadget SDK token is entered in the app, not baked at build time (v21)
 
 <2026-12-13 Sun>
