@@ -2,16 +2,14 @@ import java.io.File
 import java.util.Properties
 
 // Chaquopy buildPython: same 3.11 as the bundled runtime. Env var wins,
-// then PATH, then the the build host convention venv (GC-rooted out-link + venv,
-// see modules/the build tooling).
+// then a python3.11 on PATH.
 fun findBuildPython(): String? {
     System.getenv("MUSE_BUILD_PYTHON")?.let { return it }
     System.getenv("PATH")?.split(File.pathSeparator)?.forEach { dir ->
         val candidate = File(dir, "python3.11")
         if (candidate.canExecute()) return candidate.absolutePath
     }
-    val tpConvention = File(System.getProperty("user.home"), "builds/chaquopy-py311/bin/python3.11")
-    return if (tpConvention.canExecute()) tpConvention.absolutePath else null
+    return null
 }
 
 plugins {
@@ -20,18 +18,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.chaquo.python")
 }
-
-// Version is read from version.properties (gitignored, bumped by
-// the release tooling) so release bumps don't dirty this file.
+// Version is read from version.properties (gitignored, bumped by the
+// release tooling) so release bumps don't dirty this file.
 val versionProps = Properties().apply {
     val f = rootProject.file("version.properties")
     if (f.isFile) f.inputStream().use { load(it) }
 }
-
-// credentials are user-entered on device; nothing is baked at build time
-
-// the old build-time secrets loader was removed; the token is entered in the app
-    // the loader returned the literal from the estate secret store
 
 android {
     namespace = "com.connor.muse_launcher"
@@ -46,26 +38,19 @@ android {
         versionName = versionProps.getProperty("versionName") ?: "1.0"
 
         ndk {
-            // arm64 for the phone (the foldable), x86_64 for the e2e
-            // emulator. Python 3.11 covers both ABIs in Chaquopy 17.
+            // arm64 for the device, x86_64 for the e2e emulator.
+            // Python 3.11 covers both ABIs in Chaquopy 17.
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
 
-        // the release tooling passes -Papp.sourceHash and reads
-        // SRCHASH: back out of the APK. Without this field a fresh build
-        // looks stale and the script refuses to deploy.
+        // Content hash of the app source, passed by the release tooling as
+        // -Papp.sourceHash and read back out of the built APK: without this
+        // field a fresh build looks stale and the release refuses to deploy
+        // it.
         buildConfigField(
             "String",
             "SOURCE_HASH",
             "\"SRCHASH:" + providers.gradleProperty("app.sourceHash").getOrElse("dev") + "\""
-        )
-        // The Muse Gadget SDK token the estate's other gadget already uses
-        // (provisioned centrally for the install, never baked publicly). Baked
-        // at build time like another fleet app's token. Never a literal.
-        buildConfigField(
-            "String",
-            "BAKED_TOKEN",
-            ""
         )
     }
 
@@ -86,9 +71,9 @@ chaquopy {
     defaultConfig {
         // Python 3.11, same interpreter muse-gadget-everywhere ships. The
         // host buildPython must also be 3.11: MUSE_BUILD_PYTHON overrides,
-        // then python3.11 on PATH, then the tp convention venv (see
-        // modules/the build tooling for the one-time setup). Unset, Chaquopy
-        // falls back to its own python3.11 lookup and errors with guidance.
+        // then a python3.11 on PATH (the repo's shell.nix provides one).
+        // Unset, Chaquopy falls back to its own python3.11 lookup and
+        // errors with guidance.
         version = "3.11"
         findBuildPython()?.let { buildPython(it) }
         pip {

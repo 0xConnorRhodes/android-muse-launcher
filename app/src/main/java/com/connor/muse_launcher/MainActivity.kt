@@ -33,6 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,9 +90,7 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme(),
             ) { StatusScreen() }
         }
-        PairController.adoptBakedTokenIfUnset(this) {
-            runOnUiThread { refreshPairingFacts() }
-        }
+        refreshPairingFacts()
         lifecycleScope.launch {
             // Cheap poll: grants change in system Settings (this activity is
             // then paused).
@@ -235,7 +235,7 @@ class MainActivity : ComponentActivity() {
                         when {
                             paired -> "Paired as a Muse Gadget. The service holds the session; Muse can invoke navigate."
                             tokenSaved -> "Not paired. Sign in below with the code Muse sends you."
-                            else -> "Not paired. The SDK token is still saving. Sign in is below."
+                            else -> "Not paired. Save the gadget SDK token in the sign-in card below."
                         }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -336,8 +336,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Text(
-                        "navigate resolves bare names against this map; Muse resolves " +
-                            "your own places first and passes addresses through.",
+                        "navigate resolves bare names against this map; the caller " +
+                            "(your agent) may resolve its own places store first and pass " +
+                            "addresses through.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -372,14 +373,41 @@ class MainActivity : ComponentActivity() {
                         "Nothing is written except the device token this app mints.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text(
-                    if (tokenSaved) {
-                        "SDK token configured. It is stored in this app's private storage."
-                    } else {
-                        "The SDK token for this install is still saving."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                if (tokenSaved) {
+                    Text(
+                        "SDK token configured. It is stored in this app's private storage.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    val tokenField = rememberSaveable { mutableStateOf("") }
+                    var savingToken by rememberSaveable { mutableStateOf(false) }
+                    OutlinedTextField(
+                        value = tokenField.value,
+                        onValueChange = { tokenField.value = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Gadget SDK token") },
+                        singleLine = true,
+                    )
+                    Button(
+                        onClick = {
+                            savingToken = true
+                            PairController.saveToken(this@MainActivity, tokenField.value.trim()) { error ->
+                                runOnUiThread {
+                                    savingToken = false
+                                    if (error != null) signIn.status = error
+                                    tokenField.value = ""
+                                    refreshPairingFacts()
+                                }
+                            }
+                        },
+                        enabled = !savingToken && tokenField.value.isNotBlank(),
+                    ) { Text(if (savingToken) "Saving" else "Save token") }
+                    Text(
+                        "Paste the gadget SDK token once; it is validated, stored in " +
+                            "this app's private storage, and survives app updates.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 if (step == "contact") {
                     OutlinedTextField(
                         value = signIn.contact,

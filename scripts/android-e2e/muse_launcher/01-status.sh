@@ -27,8 +27,8 @@
 
 PKG="${E2E_PKG:?}"
 
-# Fresh install: drop any previously saved token so the baked one has to
-# be adopted through the normal save path.
+# Fresh install: no token saved yet; the scenario pastes a synthetic one
+# through the sign-in card below.
 adb_e shell pm clear "$PKG" >/dev/null
 
 # Pre-grant the notification permission (targetSdk 33+). A permission
@@ -86,7 +86,16 @@ e2e_screenshot 02-service-running-unpaired
 # One scroll to the footer puts the sign-in and Last command cards in view.
 # e2e_scroll_to_text matches the node's full text, not a substring.
 e2e_scroll_to_text "Commands: navigate, open, intent, places_list, places_set, places_delete. No shell, file or generic commands are exposed to Muse."
-# First launch boots Chaquopy to persist the baked token. Nothing is typed.
+# The gadget SDK token is pasted once in the card and saved through the
+# same validated python path a real paste takes (first save boots
+# Chaquopy, hence the long wait).
+e2e_wait_text "No SDK token saved" 120
+e2e_scroll_to_text "Gadget SDK token"
+e2e_tap_text "Gadget SDK token"
+adb_e shell input text 'mgst_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw'
+adb_e shell input keyevent 4
+sleep 1
+e2e_tap_text "Save token"
 e2e_wait_text "SDK token configured" 120
 e2e_wait_text "None yet" 15
 e2e_screenshot 03-signin-and-last-command

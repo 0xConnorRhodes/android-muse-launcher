@@ -1,5 +1,28 @@
 # Changelog
 
+## The gadget SDK token is entered in the app, not baked at build time
+
+<2026-12-13 Sun>
+
+The build no longer bakes a gadget SDK token into the APK. The old
+build-time injection (a buildConfigField written from an external
+secrets loader at configure time) is gone, and with it the last thing
+the build needed outside the repo.
+
+The sign-in card gains a token field instead: paste the gadget SDK
+token once, tap Save token, and the value is validated by the same
+python path a real paste always took (muselaunch.pairing.save_sdk_token),
+then stored in app-private storage exactly where the SDK reads it.
+Storage is unchanged (identity.json, pairing.json, sdk_token under
+filesDir/musegadget), so an install of this build over an older one
+keeps the already-saved token and pairing; the adoption path is simply
+not needed anymore. The value is never logged or included in any
+callback.
+
+E2E: the 01-status scenario pastes a shape-valid synthetic token
+through the card and waits for "SDK token configured" instead of
+relying on a pre-provisioned build.
+
 ## Follow the system dark/light mode
 
 <2026-12-06 Sun>
