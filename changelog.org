@@ -1,6 +1,4 @@
-# Changelog
-
-## The gadget SDK token is entered in the app, not baked at build time
+* The gadget SDK token is entered in the app, not baked at build time
 
 <2026-12-13 Sun>
 
@@ -23,7 +21,7 @@ E2E: the 01-status scenario pastes a shape-valid synthetic token
 through the card and waits for "SDK token configured" instead of
 relying on a pre-provisioned build.
 
-## Follow the system dark/light mode
+* Follow the system dark/light mode
 
 <2026-12-06 Sun>
 
@@ -47,7 +45,7 @@ asserts both theme variants' status-bar flags, the bar appearance in
 both modes, and the uiMode night detection, alongside the existing
 no-Bluetooth and pairing-file checks.
 
-## v18, navigate carries a navigation link
+* v18, navigate carries a navigation link
 
 <2026-11-21 Fri>
 
@@ -87,7 +85,7 @@ in addition to print-state (a plain phone AVD answers state 0, so the
 scenario ran its fold branch on the phone pool and failed there, 
 a documented pool rule).
 
-## v17, the launch timing fields reach the agent's gadget result
+* v17, the launch timing fields reach the agent's gadget result
 
 <2026-11-20 Thu>
 
@@ -101,7 +99,7 @@ the full LaunchResult JSON must carry all four into the ok() payload,
 and an older shape without timing must still map unchanged (no keys
 invented). No other behavior change.
 
-## v16, rebuild with the vendored SDK actually in the APK
+* v16, rebuild with the vendored SDK actually in the APK
 
 <2026-11-20 Thu>
 
@@ -118,7 +116,7 @@ dir, and a post-build check that every top-level python package in the
 source tree appears in the APK's chaquopy assets (the check that sees
 the v14 gap).
 
-## v14, delivery-leg timing + commandId in intent gadget results
+* v14, delivery-leg timing + commandId in intent gadget results
 
 <2026-11-20 Thu>
 
@@ -134,7 +132,7 @@ the command-docs database instead of trusting `launched_direct` alone. No
 behavior change to the launch paths themselves; older fields are
 untouched and the extra keys are additive.
 
-## v13, declares the shared remote-command permission
+* v13, declares the shared remote-command permission
 
 <2026-11-19 Thu>
 
@@ -147,7 +145,7 @@ Declaring it in the launcher (the process that sends every command)
 makes the same-signature grant automatic; delivery itself is unchanged,
 and every guarded target verified in AVD e2e.
 
-## v12, receiver-aware intent routing (broadcast delivery); QUERY_ALL_PACKAGES
+* v12, receiver-aware intent routing (broadcast delivery); QUERY_ALL_PACKAGES
 
 <2026-11-16 Sun>
 
@@ -178,7 +176,7 @@ leg, screenshots), the stopwatch starts in the background, and broadcast
 delivery works with the draw-over-apps grant revoked. Kotlin 56 + pytest
 54 green.
 
-## v8, fallback results carry the reason; service debug seam
+* v8, fallback results carry the reason; service debug seam
 
 <2026-11-15 Sat>
 
@@ -212,7 +210,7 @@ nonexistent-component leg asserting the ActivityNotFoundException reason
 surfaces. Regressions: 03-commands' fallback taps now also pass with the
 reason present; Kotlin 54 + pytest 54 green.
 
-## v7, the retired Launcher's full capability set, as typed gadget commands
+* v7, the retired Launcher's full capability set, as typed gadget commands
 
 <2026-11-13 Fri>
 
@@ -280,7 +278,7 @@ asserted from the activity stack). Green on the phone AVD and the
 pixel_9_pro_fold AVD; screenshots read in both postures across two
 fold/unfold cycles.
 
-## v6, Sign-in only: Bluetooth Pair removed, code step survives recreation, dark status-bar icons
+* v6, Sign-in only: Bluetooth Pair removed, code step survives recreation, dark status-bar icons
 
 <2026-11-13 Fri>
 
@@ -328,7 +326,7 @@ Compose's overscroll rubber-band on targets straddling the status
 bar, both helpers now clamp the swipe to the display and nudge
 straddling targets down gently.
 
-## v5, e2e hardening: fallback proven all the way to Maps
+* v5, e2e hardening: fallback proven all the way to Maps
 
 <2026-11-13 Fri>
 
@@ -351,7 +349,7 @@ uiautomator and an un-tapped heads-up opens no Maps); the finishing
 session rewrote it as a shade tap and shipped the real cleanup release
 as v6, which also cleared this v5 from the phone sync folder.
 
-## v4, Sign in with a code, without Bluetooth
+* v4, Sign in with a code, without Bluetooth
 
 <2026-11-13 Fri>
 
@@ -368,7 +366,7 @@ writes `pairing.json` in the SDK's key set and restarts the gadget
 service. The Bluetooth Pair card stays as the other path. API errors,
 including a wrong code and `checkpoint_required`, are shown raw.
 
-## v3, Pair asks for Nearby devices before opening GATT
+* v3, Pair asks for Nearby devices before opening GATT
 
 <2026-11-13 Fri>
 
@@ -389,7 +387,7 @@ grant is missing. The checklist row is that same pair of
 `checkSelfPermission` results. A later BLE failure still shows the
 raw exception message.
 
-## v2, SDK token is baked in at build time
+* v2, SDK token is baked in at build time
 
 <2026-11-13 Fri>
 
@@ -401,7 +399,7 @@ configured and Pair is available without pasting. A token already in
 app-private storage wins, and the paste field stays as the override.
 Rotating it is a secrets update plus a rebuild. The value is never logged.
 
-## Session state no longer overwrites the service lifecycle
+* Session state no longer overwrites the service lifecycle
 
 <2026-11-13 Fri>
 
@@ -418,7 +416,7 @@ whole column is on screen. `Service()` is constructed without `guide`,
 which this SDK revision does not accept. BuildConfig.SOURCE_HASH carries
 the release script's source canary so a fresh APK can be deployed.
 
-## v1, new app: Muse Launcher, a Muse Gadget hub with one command: navigate
+* v1, new app: Muse Launcher, a Muse Gadget hub with one command: navigate
 
 <2026-11-14 Fri>
 
