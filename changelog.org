@@ -1,6 +1,5 @@
 * The paste flow validates against the vendored SDK's own config module again (v22)
 
-<2026-12-13 Sun>
 
 The v21 paste flow crashed on save: the overlay's save_sdk_token
 referenced renamed config attributes (_BAKED_TOKEN / BAKED_TOKEN_FILE)
@@ -13,7 +12,6 @@ suite instead of a device paste.
 
 * The gadget SDK token is entered in the app, not baked at build time (v21)
 
-<2026-12-13 Sun>
 
 The build no longer bakes a gadget SDK token into the APK. The old
 build-time injection (a buildConfigField written from an external
@@ -36,7 +34,6 @@ relying on a pre-provisioned build.
 
 * Follow the system dark/light mode
 
-<2026-12-06 Sun>
 
 The app rendered its light theme regardless of the system setting:
 MainActivity wrapped the status screen in a bare MaterialTheme (always
@@ -60,7 +57,6 @@ no-Bluetooth and pairing-file checks.
 
 * v18, navigate carries a navigation link
 
-<2026-11-21 Fri>
 
 Asking the agent to "navigate to church" could only hand back a
 tappable link: the retired backend's navigate command (its
@@ -100,7 +96,6 @@ a documented pool rule).
 
 * v17, the launch timing fields reach the agent's gadget result
 
-<2026-11-20 Thu>
 
 The v16 delivery-leg timing fields (receivedAtMs, startActivityAtMs,
 launchMs, commandId) were emitted by the Kotlin bridge but dropped by
@@ -114,7 +109,6 @@ invented). No other behavior change.
 
 * v16, rebuild with the vendored SDK actually in the APK
 
-<2026-11-20 Thu>
 
 v14 shipped without the entire vendored muse-gadget-sdk python package:
 the release was built from a tree whose vendor submodule was not checked
@@ -131,7 +125,6 @@ the v14 gap).
 
 * v14, delivery-leg timing + commandId in intent gadget results
 
-<2026-11-20 Thu>
 
 Intent deliveries now report the launcher's share of command latency:
 the result JSON gains `receivedAtMs` (command received),
@@ -147,7 +140,6 @@ untouched and the extra keys are additive.
 
 * v13, declares the shared remote-command permission
 
-<2026-11-19 Thu>
 
 The launcher is now the declarer of com.connor.forge.permission.
 REMOTE_COMMAND (signature protectionLevel) and holds it. Sibling apps'
@@ -160,7 +152,6 @@ and every guarded target verified in AVD e2e.
 
 * v12, receiver-aware intent routing (broadcast delivery); QUERY_ALL_PACKAGES
 
-<2026-11-16 Sun>
 
 Clock commands must never open the Clock app (Connor's rule after the
 2026-11-16 retest: every command surfaced Clock's translucent activity).
@@ -191,7 +182,6 @@ delivery works with the draw-over-apps grant revoked. Kotlin 56 + pytest
 
 * v8, fallback results carry the reason; service debug seam
 
-<2026-11-15 Sat>
 
 Two changes from the 2026-11-14 clock delivery failure (the gadget said
 `fallback_notification`, Connor tapped it, nothing happened, the phone was
@@ -225,7 +215,6 @@ reason present; Kotlin 54 + pytest 54 green.
 
 * v7, the retired Launcher's full capability set, as typed gadget commands
 
-<2026-11-13 Fri>
 
 Muse Launcher now replaces the retired old Launcher system (the
 UnifiedPush/ntfy backend, archived 2026-11-13) outright. On top of v6's
@@ -293,7 +282,6 @@ fold/unfold cycles.
 
 * v6, Sign-in only: Bluetooth Pair removed, code step survives recreation, dark status-bar icons
 
-<2026-11-13 Fri>
 
 This is the real pairing-removal release, numbered above the deployed
 v5: a duplicate agent session shipped the v4 UI (Pair card still
@@ -341,7 +329,6 @@ straddling targets down gently.
 
 * v5, e2e hardening: fallback proven all the way to Maps
 
-<2026-11-13 Fri>
 
 Consolidation release after the session-state/srcDirs/guide fixes: the
 status scenario now also asserts that the fallback's full-screen intent
@@ -364,7 +351,6 @@ as v6, which also cleared this v5 from the phone sync folder.
 
 * v4, Sign in with a code, without Bluetooth
 
-<2026-11-13 Fri>
 
 Same-phone BLE advertising (v3 showed up as MuseGadgetA8E04B) is not
 found by the Muse app's device scan on that handset. Sign-in is a
@@ -381,7 +367,6 @@ including a wrong code and `checkpoint_required`, are shown raw.
 
 * v3, Pair asks for Nearby devices before opening GATT
 
-<2026-11-13 Fri>
 
 Tapping Pair on a fresh install opened the GATT server without ever
 showing the system Nearby-devices prompt, so Android threw
@@ -402,7 +387,6 @@ raw exception message.
 
 * v2, SDK token is baked in at build time
 
-<2026-11-13 Fri>
 
 The app picks up the shared Muse Gadget SDK token at build time (one
 token provisioned outside the repo, injected as `BuildConfig.BAKED_TOKEN`).
@@ -414,7 +398,6 @@ Rotating it is a secrets update plus a rebuild. The value is never logged.
 
 * Session state no longer overwrites the service lifecycle
 
-<2026-11-13 Fri>
 
 The Python observer's words (unpaired, connecting, connected, reconnecting)
 were published through the same setter as the Kotlin service lifecycle, so
@@ -431,7 +414,6 @@ the release script's source canary so a fresh APK can be deployed.
 
 * v1, new app: Muse Launcher, a Muse Gadget hub with one command: navigate
 
-<2026-11-14 Fri>
 
 New app at `the repo root` (package `com.connor.muse_launcher`).
 Pairs with a Muse agent as a Muse Gadget (a separate gadget device from
