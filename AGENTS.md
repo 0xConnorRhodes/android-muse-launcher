@@ -73,6 +73,6 @@ and the Chaquopy buildPython (Python 3.11 with pip).
 
 Version lives in gitignored version.properties (read at configure
 time); releases bump it through the maintainer's release tooling, which
-also commits the changelog.org entry.
+also commits the CHANGELOG.org entry.
 
-Changelog: changelog.org, newest first, one entry per shipped change.
+Changelog: CHANGELOG.org, newest first, one entry per shipped change.
