@@ -1,3 +1,28 @@
+
+* Settings import over ADB and from the synced settings folder
+
+<2026-12-20 Sat>
+
+The gadget SDK token can now arrive as a settings bundle (a small
+JSON file: appId, formatVersion, fields) instead of being pasted by
+hand — from the synced settings folder through the file picker or an
+open-with (one approval tap in the sign-in card), or straight over
+adb for headless bootstrap. Two adb surfaces, explicit component
+only: a content provider (content call --uri
+content://com.connor.muse_launcher.adbimport --method import) that
+verifies the sender's Binder uid — only the adb shell or root gets
+anything — and applies with no screen when the one-time grant
+("Allow future ADB imports without asking", Allow/Revoke in the
+import section) is armed, reporting result=applied|rejected plus the
+read-back probe over the shell command and logcat tag
+AdbSettingsImport; and an approval-screen activity (am start --es
+content '<json>') that can never apply silently because an activity
+cannot verify who started it. A wrong-app bundle is refused by name,
+a malformed one with its raw error on screen only (never logcat —
+the log line carries the reason, never blob contents), and the token
+value never appears on screen or in the log. Unit tests cover the
+four security legs plus the caller rule.
+
 * The paste flow validates against the vendored SDK's own config module again (v22)
 
 

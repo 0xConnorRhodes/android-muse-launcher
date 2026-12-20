@@ -37,6 +37,13 @@ object PairController {
         }, "save-token").start()
     }
 
+    /** Blocking form for callers already on a worker thread (the ADB
+     *  import applier); [saveToken]'s thread wraps this. The token is
+     *  validated by the overlay and never logged. */
+    internal fun saveTokenBlocking(context: Context, token: String) {
+        writeToken(context, token)
+    }
+
     private fun writeToken(context: Context, token: String) {
         val app = context.applicationContext
         Startup.ensurePython(app)

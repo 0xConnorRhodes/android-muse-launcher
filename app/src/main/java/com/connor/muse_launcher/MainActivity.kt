@@ -60,6 +60,10 @@ import java.util.Date
 class MainActivity : ComponentActivity() {
     private val signIn: SignInViewModel by viewModels()
     private var tokenSaved by mutableStateOf(false)
+
+    /** A settings bundle opened from outside, waiting on the import
+     *  section (see [captureImportIntent]). */
+    private var pendingImportUri by mutableStateOf<android.net.Uri?>(null)
     private var gadgetPaired by mutableStateOf(false)
     private var grants by mutableStateOf(GrantState())
 
@@ -78,6 +82,7 @@ class MainActivity : ComponentActivity() {
         SystemBars.applyTheme(window, SystemBars.isDarkTheme(resources.configuration))
         Notifier.ensureChannels(this)
         gadgetPaired = PairController.isPaired(this)
+        captureImportIntent(intent)
         askForMissingNotificationPermission()
         // A configuration change recreates this activity with the same
         // intent. Planting again would replace the auth session. The
@@ -108,7 +113,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        captureImportIntent(intent)
         handleLaunchIntent(intent)
+    }
+
+    /** A settings bundle opened from outside (the synced settings
+     *  folder, any file manager): park it for the sign-in card, which
+     *  offers one approval tap, then this clears. */
+    private fun captureImportIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            intent.data?.let { pendingImportUri = it }
+        }
     }
 
     /** Debug/testing entry (explicit adb intent, same trust boundary as
@@ -408,6 +423,11 @@ class MainActivity : ComponentActivity() {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                ImportSection(
+                    pendingUri = pendingImportUri,
+                    onPendingConsumed = { pendingImportUri = null },
+                    onApplied = { refreshPairingFacts() },
+                )
                 if (step == "contact") {
                     OutlinedTextField(
                         value = signIn.contact,
