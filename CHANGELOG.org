@@ -1,5 +1,5 @@
 
-* Settings import over ADB and from the synced settings folder (v23)
+* Settings import over ADB and from the synced settings folder (v24)
 
 <2026-12-20 Sat>
 
