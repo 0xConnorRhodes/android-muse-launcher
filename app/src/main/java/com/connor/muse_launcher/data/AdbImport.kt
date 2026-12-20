@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import com.connor.muse_launcher.ConnectionTest
 import com.connor.muse_launcher.PairController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -191,17 +192,10 @@ object AdbImportApplier {
             }
         }
         val tests = if (probe) {
-            // Nothing to dial here: the overlay validates the token's
-            // shape during the write, so the probe reads it back.
-            val ok = PairController.hasToken(context)
-            listOf(
-                ImportSectionResult(
-                    "Gadget pairing",
-                    ok,
-                    if (ok) "OK (token saved through the validated overlay path)"
-                    else "Failed: the token did not survive the write",
-                )
-            )
+            // The probe the import section's Test connection runs: a
+            // harmless authenticated read through the gadget SDK.
+            val detail = ConnectionTest.gadget(context)
+            listOf(ImportSectionResult("Gadget pairing", detail.startsWith("OK"), detail))
         } else emptyList()
         return applied to tests
     }

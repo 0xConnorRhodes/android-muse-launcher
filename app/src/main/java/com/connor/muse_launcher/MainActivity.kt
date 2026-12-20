@@ -393,6 +393,29 @@ class MainActivity : ComponentActivity() {
                         "SDK token configured. It is stored in this app's private storage.",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    var testResult by rememberSaveable { mutableStateOf("") }
+                    var testing by rememberSaveable { mutableStateOf(false) }
+                    Button(
+                        onClick = {
+                            testing = true
+                            Thread {
+                                val result = ConnectionTest.gadget(this@MainActivity)
+                                runOnUiThread {
+                                    testResult = result
+                                    testing = false
+                                }
+                            }.start()
+                        },
+                        enabled = !testing,
+                    ) { Text(if (testing) "Testing" else "Test connection") }
+                    if (testResult.isNotEmpty()) {
+                        Text(
+                            testResult,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (testResult.startsWith("OK")) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error,
+                        )
+                    }
                 } else {
                     val tokenField = rememberSaveable { mutableStateOf("") }
                     var savingToken by rememberSaveable { mutableStateOf(false) }
