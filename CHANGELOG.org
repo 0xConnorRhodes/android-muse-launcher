@@ -178,8 +178,8 @@ and every guarded target verified in AVD e2e.
 * v12, receiver-aware intent routing (broadcast delivery); QUERY_ALL_PACKAGES
 
 
-Clock commands must never open the Clock app (Connor's rule after the
-2026-11-16 retest: every command surfaced Clock's translucent activity).
+Clock commands must never open the Clock app (the 2026-11-16 retest
+showed every command surfacing Clock's translucent activity).
 Receiver-targeted intent specs now BROADCAST instead of startActivity:
 launchBuilt resolves the component via PackageManager and receiver hits
 send the broadcast directly, no overlay grant involved, no fallback
@@ -209,7 +209,7 @@ delivery works with the draw-over-apps grant revoked. Kotlin 56 + pytest
 
 
 Two changes from the 2026-11-14 clock delivery failure (the gadget said
-`fallback_notification`, Connor tapped it, nothing happened, the phone was
+`fallback_notification`, the tap did nothing, the phone was
 still on a clock build without the command activity, and nothing on the
 phone said so).
 
